@@ -1,0 +1,5 @@
+jaudiotagger-android 2.2.3
+Copyright its respective contributors.
+Licensed under the GNU Lesser General Public License, version 2.1 or later.
+Source: https://github.com/AdrienPoupa/jaudiotagger/tree/2.2.3
+License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html

@@ -1,0 +1,237 @@
+package com.bachtiyar.tunertone
+
+import android.content.Intent
+import android.content.Context
+import android.os.Binder
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+
+class MusicPlaybackService : MediaSessionService() {
+    private lateinit var player: ExoPlayer
+    private lateinit var mediaSession: MediaSession
+    private lateinit var audioEffects: AudioEffectsController
+    private val advancedEqualizer = TenBandEqualizer()
+    private lateinit var resampler: AppResampler
+    private lateinit var loudnessNormalizer: LoudnessNormalizer
+    private val binder = LocalBinder()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var fadeTask: Runnable? = null
+    private val analyticsListener = object : AnalyticsListener {
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        override fun onAudioInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?
+        ) {
+            audioEffects.setSourceFormat(format)
+        }
+    }
+
+    inner class LocalBinder : Binder() {
+        val service: MusicPlaybackService
+            get() = this@MusicPlaybackService
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val saved = getSharedPreferences("playback_state", Context.MODE_PRIVATE)
+        val gains = saved.getString("advanced_eq_gains", "").orEmpty()
+            .split(',').mapNotNull(String::toIntOrNull)
+        advancedEqualizer.update(
+            AdvancedEqSettings(
+                saved.getBoolean("advanced_eq_enabled", false),
+                if (gains.size == 10 && gains.all { it in -1200..1200 }) gains else List(10) { 0 }
+            )
+        )
+        resampler = AppResampler { status ->
+            if (::audioEffects.isInitialized) {
+                audioEffects.updateResamplingRuntime(status)
+            }
+        }
+        loudnessNormalizer = LoudnessNormalizer(this) { status ->
+            if (::audioEffects.isInitialized) {
+                audioEffects.updateLoudnessRuntime(status)
+            }
+        }
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                .setEnableFloatOutput(false)
+                .setAudioProcessors(arrayOf(resampler, loudnessNormalizer, advancedEqualizer))
+                .build()
+        }
+        player = ExoPlayer.Builder(this, renderers).build()
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            true
+        )
+        player.setHandleAudioBecomingNoisy(true)
+        audioEffects = AudioEffectsController(
+            this,
+            player,
+            onResamplingSettingsChanged = resampler::updateSettings,
+            onLoudnessSettingsChanged = loudnessNormalizer::updateSettings
+        )
+        player.addAnalyticsListener(analyticsListener)
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady && player.volume >= 0.99f) {
+                    player.volume = 0f
+                    animateVolume(0f, 1f, FADE_DURATION_MS)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                loudnessNormalizer.setTrack(mediaItem?.mediaId)
+                if (player.playWhenReady && player.volume >= 0.99f) {
+                    player.volume = 0f
+                    animateVolume(0f, 1f, FADE_DURATION_MS)
+                }
+            }
+        })
+        loudnessNormalizer.setTrack(player.currentMediaItem?.mediaId)
+        mediaSession = MediaSession.Builder(this, player).build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession =
+        mediaSession
+
+    override fun onBind(intent: Intent?): IBinder? =
+        if (intent?.action == ACTION_LOCAL_BIND) binder else super.onBind(intent)
+
+    fun playWithFadeIn() {
+        cancelFade()
+        player.volume = 0f
+        player.play()
+        animateVolume(0f, 1f, FADE_DURATION_MS)
+    }
+
+    fun pauseWithFadeOut() {
+        cancelFade()
+        val startingVolume = player.volume
+        animateVolume(startingVolume, 0f, FADE_DURATION_MS) {
+            player.pause()
+            player.volume = 1f
+        }
+    }
+
+    fun skipWithFade(next: Boolean) {
+        cancelFade()
+        val startingVolume = player.volume
+        animateVolume(startingVolume, 0f, SKIP_FADE_DURATION_MS) {
+            if (next && player.hasNextMediaItem()) player.seekToNextMediaItem()
+            else if (!next && player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+            else if (!next) player.seekTo(0L)
+
+            if (player.playWhenReady) {
+                animateVolume(0f, 1f, FADE_DURATION_MS)
+            } else {
+                player.volume = 1f
+            }
+        }
+    }
+
+    fun audioEffectsState(): AudioEffectsState = audioEffects.state()
+
+    fun addAudioEffectsListener(listener: (AudioEffectsState) -> Unit) =
+        audioEffects.addListener(listener)
+
+    fun removeAudioEffectsListener(listener: (AudioEffectsState) -> Unit) =
+        audioEffects.removeListener(listener)
+
+    fun setEqualizerEnabled(enabled: Boolean) = audioEffects.setEqualizerEnabled(enabled)
+
+    fun setAdvancedEqualizer(settings: AdvancedEqSettings) = advancedEqualizer.update(settings)
+
+    fun setEqualizerBand(index: Int, levelMb: Int) = audioEffects.setBandLevel(index, levelMb)
+
+    fun applyEqualizerPreset(preset: EqPreset) =
+        audioEffects.applyPreset(preset.id, preset.gainsDb)
+
+    fun applyCustomEqualizerPreset(name: String) = audioEffects.applyCustomPreset(name)
+
+    fun saveCustomEqualizerPreset(name: String) = audioEffects.saveCustomPreset(name)
+
+    fun deleteCustomEqualizerPreset(name: String) = audioEffects.deleteCustomPreset(name)
+
+    fun setBluetoothAutoApply(enabled: Boolean) = audioEffects.setBluetoothAutoApply(enabled)
+
+    fun setResamplingMode(mode: ResamplingMode) = audioEffects.setResamplingMode(mode)
+
+    fun setResamplingRate(rateHz: Int?) = audioEffects.setResamplingRate(rateHz)
+
+    fun setLoudnessNormalizationEnabled(enabled: Boolean) =
+        audioEffects.setLoudnessNormalizationEnabled(enabled)
+
+    fun saveBluetoothEqualizerProfile() = audioEffects.saveBluetoothProfile()
+
+    fun deleteBluetoothEqualizerProfile() = audioEffects.deleteBluetoothProfile()
+
+    fun refreshAudioRoute() = audioEffects.refreshOutputRoute()
+
+    fun setVisualizerActive(active: Boolean) = audioEffects.setVisualizerActive(active)
+
+    private fun animateVolume(
+        from: Float,
+        to: Float,
+        durationMs: Long,
+        onComplete: () -> Unit = {}
+    ) {
+        val startedAt = SystemClock.uptimeMillis()
+        lateinit var task: Runnable
+        task = Runnable {
+            val progress = ((SystemClock.uptimeMillis() - startedAt).toFloat() / durationMs)
+                .coerceIn(0f, 1f)
+            player.volume = from + (to - from) * progress
+            if (progress < 1f) {
+                mainHandler.postDelayed(task, FRAME_INTERVAL_MS)
+            } else {
+                fadeTask = null
+                onComplete()
+            }
+        }
+        fadeTask = task
+        mainHandler.post(task)
+    }
+
+    private fun cancelFade() {
+        fadeTask?.let(mainHandler::removeCallbacks)
+        fadeTask = null
+    }
+
+    override fun onDestroy() {
+        cancelFade()
+        audioEffects.release()
+        player.removeAnalyticsListener(analyticsListener)
+        mediaSession.release()
+        player.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_LOCAL_BIND = "com.bachtiyar.tunertone.LOCAL_BIND"
+        private const val FADE_DURATION_MS = 260L
+        private const val SKIP_FADE_DURATION_MS = 120L
+        private const val FRAME_INTERVAL_MS = 16L
+    }
+}
