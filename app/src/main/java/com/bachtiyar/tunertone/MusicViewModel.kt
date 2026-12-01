@@ -7,6 +7,7 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,7 +26,12 @@ import kotlinx.coroutines.withContext
 
 enum class LibraryTab { SONGS, ALBUMS, ARTISTS }
 enum class SortMode { TITLE, ARTIST, ALBUM }
-enum class PlayerMode { TURNTABLE, SWIPE, SPECTRUM }
+enum class PlayerMode {
+    TURNTABLE, CARD, WAVE, VU, BAR;
+
+    val isVisualizer: Boolean
+        get() = this == WAVE || this == VU || this == BAR
+}
 
 data class MusicUiState(
     val tracks: List<AudioTrack> = emptyList(),
@@ -48,7 +54,7 @@ data class MusicUiState(
     val likedTrackIds: Set<Long> = emptySet(),
     val playlists: List<Playlist> = emptyList(),
     val activePlaylistId: String? = null,
-    val playerMode: PlayerMode = PlayerMode.SWIPE,
+    val playerMode: PlayerMode = PlayerMode.CARD,
     val playerSwipeEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val themeCustomization: ThemeCustomization = ThemeCustomization(),
@@ -98,7 +104,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             observedEffectsService?.addAudioEffectsListener(audioEffectsListener)
             applyAdvancedEqualizer(mutableState.value.advancedEq)
             playbackService?.setVisualizerActive(
-                mutableState.value.playerMode == PlayerMode.SPECTRUM
+                mutableState.value.playerMode.isVisualizer
             )
         }
 
@@ -116,11 +122,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        val savedMode = when (preferences.getString(KEY_PLAYER_MODE, PlayerMode.SWIPE.name)) {
-            "CARD", PlayerMode.SWIPE.name -> PlayerMode.SWIPE
-            PlayerMode.TURNTABLE.name -> PlayerMode.TURNTABLE
-            PlayerMode.SPECTRUM.name -> PlayerMode.SPECTRUM
-            else -> PlayerMode.SWIPE
+        val rawMode = preferences.getString(KEY_PLAYER_MODE, PlayerMode.CARD.name)
+        val savedMode = when (rawMode) {
+            "TURNTABLE" -> PlayerMode.TURNTABLE
+            "CARD", "SWIPE" -> PlayerMode.CARD
+            "WAVE" -> PlayerMode.WAVE
+            "VU" -> PlayerMode.VU
+            "BAR", "SPECTRUM" -> PlayerMode.BAR
+            else -> PlayerMode.CARD
         }
         val swipeEnabled = preferences.getBoolean(KEY_PLAYER_SWIPE_ENABLED, true)
         val savedTheme = ThemeMode.entries.firstOrNull {
@@ -238,15 +247,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleLike(id: Long) {
         val current = mutableState.value.likedTrackIds
-        val updated = if (id in current) current - id else current + id
+        val isLiked = id in current
+        val updated = if (isLiked) current - id else current + id
         mutableState.value = mutableState.value.copy(likedTrackIds = updated)
         preferences.edit().putStringSet("liked_tracks", updated.map(Long::toString).toSet()).apply()
+        val msg = if (!isLiked) R.string.toast_liked_added else R.string.toast_liked_removed
+        Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
     }
 
     fun setPlayerMode(mode: PlayerMode) {
         mutableState.value = mutableState.value.copy(playerMode = mode)
         preferences.edit().putString(KEY_PLAYER_MODE, mode.name).apply()
-        playbackService?.setVisualizerActive(mode == PlayerMode.SPECTRUM)
+        playbackService?.setVisualizerActive(mode.isVisualizer)
     }
 
     fun setPlayerSwipeEnabled(enabled: Boolean) {
@@ -354,17 +366,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controller?.let { player ->
             player.shuffleModeEnabled = !player.shuffleModeEnabled
             persistPlayback()
+            val msg = if (player.shuffleModeEnabled) {
+                R.string.toast_shuffle_on
+            } else {
+                R.string.toast_shuffle_off
+            }
+            Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
         }
     }
 
     fun cycleRepeatMode() {
         controller?.let { player ->
-            player.repeatMode = when (player.repeatMode) {
+            val nextMode = when (player.repeatMode) {
                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                 Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                 else -> Player.REPEAT_MODE_OFF
             }
+            player.repeatMode = nextMode
             persistPlayback()
+            val msg = when (nextMode) {
+                Player.REPEAT_MODE_ALL -> R.string.toast_repeat_all
+                Player.REPEAT_MODE_ONE -> R.string.toast_repeat_one
+                else -> R.string.toast_repeat_off
+            }
+            Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -431,7 +456,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun setActivePlaylist(id: String?) {
         mutableState.value = mutableState.value.copy(activePlaylistId = id)
-        preferences.edit().putString(KEY_ACTIVE_PLAYLIST, id).apply()
+        if (id != null) {
+            preferences.edit().putString(KEY_ACTIVE_PLAYLIST, id).apply()
+        } else {
+            preferences.edit().remove(KEY_ACTIVE_PLAYLIST).apply()
+        }
     }
 
     suspend fun updateMetadata(track: AudioTrack, title: String, artist: String, album: String, year: Int, artwork: android.net.Uri?) {
@@ -456,6 +485,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         player.setMediaItems(queue.map { it.toMediaItem() }, selectedIndex, 0L)
         player.prepare()
         playbackService?.playWithFadeIn() ?: player.play()
+        val queueIds = queue.joinToString(",") { it.id.toString() }
+        preferences.edit().putString(KEY_QUEUE_IDS, queueIds).apply()
         persistPlayback()
     }
 
@@ -504,28 +535,81 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         restored = true
         val tracks = mutableState.value.tracks
         val player = controller ?: return
+        val savedActivePlaylistId = preferences.getString(KEY_ACTIVE_PLAYLIST, null)
+
         if (player.mediaItemCount > 0) {
             val activeQueue = (0 until player.mediaItemCount).mapNotNull { index ->
                 val id = player.getMediaItemAt(index).mediaId.toLongOrNull()
                 tracks.firstOrNull { it.id == id }
             }
-            mutableState.value = mutableState.value.copy(queueTracks = activeQueue)
+            mutableState.value = mutableState.value.copy(
+                queueTracks = activeQueue,
+                activePlaylistId = savedActivePlaylistId
+            )
             updateFromPlayer(player)
             return
         }
+
         val savedId = preferences.getLong(KEY_TRACK_ID, INVALID_TRACK_ID)
-        val index = tracks.indexOfFirst { it.id == savedId }
-        if (index < 0) return
+        val savedQueueIds = preferences.getString(KEY_QUEUE_IDS, null)
+            ?.split(",")
+            ?.mapNotNull { it.trim().toLongOrNull() }
+            .orEmpty()
+
+        val playlistQueue: List<AudioTrack>? = when {
+            savedActivePlaylistId == LIKED_PLAYLIST_ID -> {
+                val likedTracks = mutableState.value.likedTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                if (likedTracks.isNotEmpty() && (savedId == INVALID_TRACK_ID || likedTracks.any { it.id == savedId })) {
+                    likedTracks
+                } else null
+            }
+            savedActivePlaylistId != null -> {
+                val playlist = mutableState.value.playlists.firstOrNull { it.id == savedActivePlaylistId }
+                val plTracks = playlist?.trackIds?.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                if (!plTracks.isNullOrEmpty() && (savedId == INVALID_TRACK_ID || plTracks.any { it.id == savedId })) {
+                    plTracks
+                } else null
+            }
+            else -> null
+        }
+
+        val restoredQueue = playlistQueue ?: run {
+            if (savedQueueIds.isNotEmpty()) {
+                val mapped = savedQueueIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                if (mapped.isNotEmpty() && (savedId == INVALID_TRACK_ID || mapped.any { it.id == savedId })) {
+                    mapped
+                } else null
+            } else null
+        } ?: tracks
+
+        val targetIndex = if (savedId != INVALID_TRACK_ID) {
+            restoredQueue.indexOfFirst { it.id == savedId }.takeIf { it >= 0 }
+                ?: tracks.indexOfFirst { it.id == savedId }.takeIf { it >= 0 }
+                ?: 0
+        } else {
+            0
+        }
+
+        val effectiveQueue = if (targetIndex in restoredQueue.indices) {
+            restoredQueue
+        } else {
+            tracks
+        }
+        val finalIndex = if (targetIndex in effectiveQueue.indices) targetIndex else 0
 
         player.repeatMode = preferences.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
             .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
         player.shuffleModeEnabled = preferences.getBoolean(KEY_SHUFFLE, false)
         player.setMediaItems(
-            tracks.map { it.toMediaItem() },
-            index,
+            effectiveQueue.map { it.toMediaItem() },
+            finalIndex,
             preferences.getLong(KEY_POSITION, 0L).coerceAtLeast(0L)
         )
-        mutableState.value = mutableState.value.copy(queueTracks = tracks)
+        val finalActivePlaylistId = if (effectiveQueue === playlistQueue) savedActivePlaylistId else null
+        mutableState.value = mutableState.value.copy(
+            queueTracks = effectiveQueue,
+            activePlaylistId = finalActivePlaylistId
+        )
         player.prepare()
         updateFromPlayer(player)
     }
@@ -563,12 +647,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun persistPlayback() {
         val player = controller ?: return
         val id = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-        preferences.edit()
+        val currentQueue = mutableState.value.queueTracks
+        val queueIds = if (currentQueue.isNotEmpty()) {
+            currentQueue.joinToString(",") { it.id.toString() }
+        } else {
+            (0 until player.mediaItemCount).mapNotNull {
+                player.getMediaItemAt(it).mediaId.toLongOrNull()?.toString()
+            }.joinToString(",")
+        }
+        val editor = preferences.edit()
             .putLong(KEY_TRACK_ID, id)
             .putLong(KEY_POSITION, player.currentPosition.coerceAtLeast(0L))
             .putInt(KEY_REPEAT_MODE, player.repeatMode)
             .putBoolean(KEY_SHUFFLE, player.shuffleModeEnabled)
-            .apply()
+        if (queueIds.isNotEmpty()) {
+            editor.putString(KEY_QUEUE_IDS, queueIds)
+        }
+        val activePlaylistId = mutableState.value.activePlaylistId
+        if (activePlaylistId != null) {
+            editor.putString(KEY_ACTIVE_PLAYLIST, activePlaylistId)
+        } else {
+            editor.remove(KEY_ACTIVE_PLAYLIST)
+        }
+        editor.apply()
         lastPersistedAt = System.currentTimeMillis()
     }
 
@@ -610,6 +711,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_THEME_CUSTOMIZATION = "theme_customization"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
+        private const val KEY_QUEUE_IDS = "queue_ids"
         private const val INVALID_TRACK_ID = -1L
         private const val PROGRESS_INTERVAL_MS = 500L
         private const val PERSIST_INTERVAL_MS = 5_000L

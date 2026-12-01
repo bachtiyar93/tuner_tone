@@ -1,3 +1,5 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.bachtiyar.tunertone
 
 import android.content.Context
@@ -7,7 +9,9 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
@@ -42,6 +46,7 @@ data class LoudnessRuntimeStatus(
     val message: String?
 )
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class AppResampler(
     private val onRuntimeStatus: (ResamplingRuntimeStatus) -> Unit
 ) : BaseAudioProcessor() {
@@ -152,6 +157,7 @@ private data class LoudnessProfile(
     val gainDb: Float
 )
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class LoudnessNormalizer(
     context: Context,
     private val onRuntimeStatus: (LoudnessRuntimeStatus) -> Unit
@@ -292,5 +298,109 @@ class LoudnessNormalizer(
             )
         }
         prefs.edit().putString("profiles", root.toString()).apply()
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class PcmSpectrumProcessor(
+    private val onPcmData: (spectrum: List<Float>, waveform: List<Float>) -> Unit
+) : BaseAudioProcessor() {
+
+    private var sampleRate = 44100
+    private var channels = 2
+    private var coeffs = DoubleArray(32)
+    private var lastProcessTimeMs = 0L
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+        channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        recomputeCoeffs()
+        return inputAudioFormat
+    }
+
+    private fun recomputeCoeffs() {
+        val minFreq = 35.0
+        val maxFreq = 16000.0
+        coeffs = DoubleArray(32) { i ->
+            val freq = minFreq * (maxFreq / minFreq).pow(i / 31.0)
+            val omega = 2.0 * PI * freq / sampleRate
+            2.0 * cos(omega)
+        }
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val bytes = inputBuffer.remaining()
+        if (bytes == 0) return
+
+        val isSelfBuffer = (inputBuffer === output)
+        val inputToRead: ByteBuffer = if (isSelfBuffer) {
+            val temp = ByteBuffer.allocate(bytes).order(ByteOrder.nativeOrder())
+            temp.put(inputBuffer)
+            temp.flip()
+            temp
+        } else {
+            inputBuffer
+        }
+
+        val destination = replaceOutputBuffer(bytes)
+        val initialPosition = inputToRead.position()
+        destination.put(inputToRead)
+        destination.flip()
+
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastProcessTimeMs < 12L) return
+        lastProcessTimeMs = now
+
+        inputToRead.position(initialPosition)
+        inputToRead.order(ByteOrder.nativeOrder())
+
+        val totalSamples = bytes / 2
+        if (totalSamples < 64) return
+
+        val pcmSamples = DoubleArray(totalSamples / channels)
+        val waveformPoints = FloatArray(64)
+        val waveStep = (pcmSamples.size / 64).coerceAtLeast(1)
+
+        var sampleCount = 0
+        while (inputToRead.remaining() >= 2 * channels && sampleCount < pcmSamples.size) {
+            var monoSample = 0.0
+            for (ch in 0 until channels) {
+                monoSample += inputToRead.short.toDouble() / 32768.0
+            }
+            monoSample /= channels
+            pcmSamples[sampleCount] = monoSample
+            sampleCount++
+        }
+
+        if (sampleCount == 0) return
+
+        for (i in 0 until 64) {
+            val idx = (i * waveStep).coerceIn(0, sampleCount - 1)
+            waveformPoints[i] = pcmSamples[idx].toFloat().coerceIn(-1f, 1f)
+        }
+
+        val spectrumBars = FloatArray(32)
+        val numSamples = sampleCount.coerceAtMost(256)
+
+        for (b in 0 until 32) {
+            var q0 = 0.0
+            var q1 = 0.0
+            var q2 = 0.0
+            val coeff = coeffs[b]
+            for (n in 0 until numSamples) {
+                val s = pcmSamples[n]
+                q0 = coeff * q1 - q2 + s
+                q2 = q1
+                q1 = q0
+            }
+            val mag = sqrt((q1 * q1 + q2 * q2 - q1 * q2 * coeff).coerceAtLeast(0.0)) / (numSamples / 2.0)
+            val normalized = (sqrt(mag * 3.5) * 1.25).toFloat().coerceIn(0f, 1f)
+            spectrumBars[b] = normalized
+        }
+
+        onPcmData(spectrumBars.toList(), waveformPoints.toList())
     }
 }

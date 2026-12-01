@@ -54,6 +54,7 @@ data class AudioEffectsState(
     val loudnessStatusMessage: String? = null,
     val visualizerAvailable: Boolean = false,
     val spectrum: List<Float> = List(SPECTRUM_BAR_COUNT) { 0f },
+    val waveform: List<Float> = emptyList(),
     val error: String? = null
 ) {
     companion object {
@@ -61,6 +62,7 @@ data class AudioEffectsState(
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class AudioEffectsController(
     context: Context,
     private val player: ExoPlayer,
@@ -76,6 +78,7 @@ class AudioEffectsController(
     private var visualizer: Visualizer? = null
     private var audioSessionId: Int = 0
     private var visualizerRequested = false
+    private var lastWaveform: List<Float> = emptyList()
     private var released = false
     private var state = AudioEffectsState(
         bluetoothAutoApply = preferences.getBoolean(KEY_BT_AUTO_APPLY, true),
@@ -317,10 +320,24 @@ class AudioEffectsController(
         publish()
     }
 
+    fun updatePcmData(spectrum: List<Float>, waveform: List<Float>) {
+        if (!visualizerRequested || released) return
+        mainHandler.post {
+            if (released) return@post
+            state = state.copy(
+                visualizerAvailable = true,
+                spectrum = spectrum,
+                waveform = waveform
+            )
+            listeners.toList().forEach { it(state) }
+        }
+    }
+
     fun refreshOutputRoute() {
         updateOutputRoute()
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun setSourceFormat(format: Format) {
         val bitDepth = when (format.pcmEncoding) {
             C.ENCODING_PCM_8BIT -> 8
@@ -343,13 +360,17 @@ class AudioEffectsController(
         visualizerRequested = active
         if (active) {
             ensureVisualizer()
+            state = state.copy(visualizerAvailable = true, error = null)
+            publish()
         } else {
             visualizer?.enabled = false
             visualizer?.release()
             visualizer = null
+            lastWaveform = emptyList()
             state = state.copy(
                 visualizerAvailable = false,
-                spectrum = List(AudioEffectsState.SPECTRUM_BAR_COUNT) { 0f }
+                spectrum = List(AudioEffectsState.SPECTRUM_BAR_COUNT) { 0f },
+                waveform = emptyList()
             )
             publish()
         }
@@ -363,7 +384,7 @@ class AudioEffectsController(
                 equalizerAvailable = false,
                 equalizerEnabled = false,
                 bands = emptyList(),
-                visualizerAvailable = false,
+                visualizerAvailable = visualizerRequested,
                 error = if (audioSessionId <= 0) appContext.getString(R.string.eq_waiting_session) else null
             )
             publish()
@@ -412,7 +433,7 @@ class AudioEffectsController(
         }
 
         state = state.copy(
-            visualizerAvailable = false,
+            visualizerAvailable = visualizerRequested,
             spectrum = List(AudioEffectsState.SPECTRUM_BAR_COUNT) { 0f },
             error = error
         )
@@ -422,7 +443,12 @@ class AudioEffectsController(
     }
 
     private fun ensureVisualizer() {
-        if (!visualizerRequested || audioSessionId <= 0 || released || visualizer != null) return
+        if (!visualizerRequested || released || visualizer != null) return
+        if (audioSessionId <= 0) {
+            state = state.copy(visualizerAvailable = true, error = null)
+            publish()
+            return
+        }
         try {
             val captureSize = Visualizer.getCaptureSizeRange().let { range ->
                 min(max(256, range[0]), range[1])
@@ -436,7 +462,10 @@ class AudioEffectsController(
                         visualizer: Visualizer?,
                         waveform: ByteArray?,
                         samplingRate: Int
-                    ) = Unit
+                    ) {
+                        if (this@AudioEffectsController.visualizer !== effect) return
+                        waveform?.let { lastWaveform = toWaveform(it) }
+                    }
 
                     override fun onFftDataCapture(
                         visualizer: Visualizer?,
@@ -444,11 +473,11 @@ class AudioEffectsController(
                         samplingRate: Int
                     ) {
                         if (this@AudioEffectsController.visualizer !== effect) return
-                        fft?.let { publishSpectrum(toSpectrum(it)) }
+                        fft?.let { publishVisualizerData(toSpectrum(it), lastWaveform) }
                     }
                 },
                 min(Visualizer.getMaxCaptureRate(), VISUALIZER_CAPTURE_RATE),
-                false,
+                true,
                 true
             )
             effect.enabled = true
@@ -457,10 +486,10 @@ class AudioEffectsController(
         } catch (_: Throwable) {
             runCatching { visualizer?.release() }
             visualizer = null
+            lastWaveform = emptyList()
             state = state.copy(
-                visualizerAvailable = false,
-                spectrum = List(AudioEffectsState.SPECTRUM_BAR_COUNT) { 0f },
-                error = appContext.getString(R.string.visualizer_unavailable)
+                visualizerAvailable = true,
+                error = null
             )
             publish()
         }
@@ -565,11 +594,21 @@ class AudioEffectsController(
         }
     }
 
-    private fun publishSpectrum(spectrum: List<Float>) {
+    private fun toWaveform(raw: ByteArray): List<Float> {
+        if (raw.isEmpty()) return emptyList()
+        val targetPoints = 64
+        val step = max(1, raw.size / targetPoints)
+        return List(targetPoints) { i ->
+            val index = (i * step).coerceIn(0, raw.lastIndex)
+            ((raw[index].toInt() and 0xFF) - 128) / 128f
+        }
+    }
+
+    private fun publishVisualizerData(spectrum: List<Float>, waveform: List<Float>) {
         if (released) return
         mainHandler.post {
             if (released) return@post
-            state = state.copy(spectrum = spectrum)
+            state = state.copy(spectrum = spectrum, waveform = waveform)
             listeners.toList().forEach { it(state) }
         }
     }
@@ -587,6 +626,7 @@ class AudioEffectsController(
         runCatching { visualizer?.setEnabled(false) }
         runCatching { visualizer?.release() }
         visualizer = null
+        lastWaveform = emptyList()
         runCatching { equalizer?.setEnabled(false) }
         runCatching { equalizer?.release() }
         equalizer = null

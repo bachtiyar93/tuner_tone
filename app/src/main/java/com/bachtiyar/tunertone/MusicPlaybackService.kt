@@ -1,3 +1,5 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.bachtiyar.tunertone
 
 import android.content.Intent
@@ -28,6 +30,7 @@ class MusicPlaybackService : MediaSessionService() {
     private val advancedEqualizer = TenBandEqualizer()
     private lateinit var resampler: AppResampler
     private lateinit var loudnessNormalizer: LoudnessNormalizer
+    private lateinit var pcmVisualizer: PcmSpectrumProcessor
     private val binder = LocalBinder()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var fadeTask: Runnable? = null
@@ -47,6 +50,7 @@ class MusicPlaybackService : MediaSessionService() {
             get() = this@MusicPlaybackService
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val saved = getSharedPreferences("playback_state", Context.MODE_PRIVATE)
@@ -58,6 +62,11 @@ class MusicPlaybackService : MediaSessionService() {
                 if (gains.size == 10 && gains.all { it in -1200..1200 }) gains else List(10) { 0 }
             )
         )
+        pcmVisualizer = PcmSpectrumProcessor { spectrum, waveform ->
+            if (::audioEffects.isInitialized) {
+                audioEffects.updatePcmData(spectrum, waveform)
+            }
+        }
         resampler = AppResampler { status ->
             if (::audioEffects.isInitialized) {
                 audioEffects.updateResamplingRuntime(status)
@@ -74,7 +83,7 @@ class MusicPlaybackService : MediaSessionService() {
             ): AudioSink = DefaultAudioSink.Builder(context)
                 .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                 .setEnableFloatOutput(false)
-                .setAudioProcessors(arrayOf(resampler, loudnessNormalizer, advancedEqualizer))
+                .setAudioProcessors(arrayOf(pcmVisualizer, resampler, loudnessNormalizer, advancedEqualizer))
                 .build()
         }
         player = ExoPlayer.Builder(this, renderers).build()

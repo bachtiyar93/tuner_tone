@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
@@ -36,14 +38,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
+import java.util.Locale
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -57,7 +78,7 @@ private data class FriendEntry(
 @Composable
 fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
-        modifier = Modifier.background(tunerBackground()),
+        modifier = Modifier.fillMaxSize().background(tunerBackground()),
         containerColor = Color.Transparent
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
@@ -101,17 +122,18 @@ private fun SettingsDestination(symbol: String, title: String, subtitle: String,
 fun ProfileDialog(
     currentTrack: AudioTrack?, isPlaying: Boolean,
     photoUri: String?, onPhotoChanged: (String) -> Unit,
-    onAudio: () -> Unit,
-    playerSwipeEnabled: Boolean,
-    onPlayerSwipeEnabled: (Boolean) -> Unit,
-    playerMode: PlayerMode,
-    onPlayerMode: (PlayerMode) -> Unit,
-    themeMode: ThemeMode,
-    onThemeMode: (ThemeMode) -> Unit,
-    themeCustomization: ThemeCustomization,
-    onThemeCustomization: (ThemeCustomization) -> Unit,
-    onExportTheme: () -> String,
-    onImportTheme: (String) -> ThemeImportResult
+    onAudio: () -> Unit = {},
+    onTheme: () -> Unit = {},
+    playerSwipeEnabled: Boolean = true,
+    onPlayerSwipeEnabled: (Boolean) -> Unit = {},
+    playerMode: PlayerMode = PlayerMode.TURNTABLE,
+    onPlayerMode: (PlayerMode) -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeMode: (ThemeMode) -> Unit = {},
+    themeCustomization: ThemeCustomization = ThemeCustomization(),
+    onThemeCustomization: (ThemeCustomization) -> Unit = {},
+    onExportTheme: () -> String = { "" },
+    onImportTheme: (String) -> ThemeImportResult = { ThemeImportResult(ThemeCustomization(), false) }
 ) {
     val context = LocalContext.current
     val preferences = remember(context) {
@@ -286,6 +308,12 @@ fun ProfileDialog(
             subtitle = stringResource(R.string.profile_music_settings_subtitle),
             onClick = onAudio
         )
+        SettingsDestination(
+            symbol = "✦",
+            title = stringResource(R.string.profile_theme_settings),
+            subtitle = stringResource(R.string.profile_theme_settings_subtitle),
+            onClick = onTheme
+        )
         Surface(
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
             shape = MaterialTheme.shapes.large,
@@ -293,6 +321,13 @@ fun ProfileDialog(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.profile_appearance_settings), fontWeight = FontWeight.SemiBold)
+                Button(
+                    onClick = onTheme,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(stringResource(R.string.profile_theme_settings))
+                }
                 Text(stringResource(R.string.player_swipe_setting), style = MaterialTheme.typography.titleSmall)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -311,11 +346,13 @@ fun ProfileDialog(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(PlayerMode.TURNTABLE, PlayerMode.SWIPE, PlayerMode.SPECTRUM).forEach { mode ->
+                        PlayerMode.entries.forEach { mode ->
                             val label = when (mode) {
                                 PlayerMode.TURNTABLE -> R.string.player_mode_turntable
-                                PlayerMode.SWIPE -> R.string.player_mode_swipe
-                                PlayerMode.SPECTRUM -> R.string.player_mode_spectrum
+                                PlayerMode.CARD -> R.string.player_mode_card
+                                PlayerMode.WAVE -> R.string.player_mode_wave
+                                PlayerMode.VU -> R.string.player_mode_vu
+                                PlayerMode.BAR -> R.string.player_mode_bar
                             }
                             FilterChip(
                                 selected = mode == playerMode,
@@ -343,79 +380,26 @@ fun ProfileDialog(
                         )
                     }
                 }
-                Text(stringResource(R.string.theme_typography_scale), style = MaterialTheme.typography.titleSmall)
-                Slider(
-                    value = themeCustomization.typographyScale,
-                    onValueChange = {
-                        onThemeCustomization(themeCustomization.copy(typographyScale = it.coerceIn(0.85f, 1.25f)))
-                    },
-                    valueRange = 0.85f..1.25f
-                )
-                Text(
-                    stringResource(R.string.theme_shape_scale),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Slider(
-                    value = themeCustomization.shapeScale,
-                    onValueChange = {
-                        onThemeCustomization(themeCustomization.copy(shapeScale = it.coerceIn(0.8f, 1.35f)))
-                    },
-                    valueRange = 0.8f..1.35f
-                )
-                Text(
-                    stringResource(R.string.theme_shadow_strength),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Slider(
-                    value = themeCustomization.shadowStrength,
-                    onValueChange = {
-                        onThemeCustomization(themeCustomization.copy(shadowStrength = it.coerceIn(0.2f, 1.4f)))
-                    },
-                    valueRange = 0.2f..1.4f
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = themeCustomization.accentHex.equals("#43D9FF", ignoreCase = true),
-                        onClick = {
-                            onThemeCustomization(
-                                themeCustomization.copy(
-                                    accentHex = "#43D9FF",
-                                    backgroundTopHex = "#102849",
-                                    backgroundMiddleHex = "#141B3A",
-                                    backgroundBottomHex = "#29183F"
-                                )
-                            )
-                        },
-                        label = { Text(stringResource(R.string.theme_preset_aurora)) }
-                    )
-                    FilterChip(
-                        selected = themeCustomization.accentHex.equals("#FF8A65", ignoreCase = true),
-                        onClick = {
-                            onThemeCustomization(
-                                themeCustomization.copy(
-                                    accentHex = "#FF8A65",
-                                    backgroundTopHex = "#3A1C17",
-                                    backgroundMiddleHex = "#2A1216",
-                                    backgroundBottomHex = "#1A1025"
-                                )
-                            )
-                        },
-                        label = { Text(stringResource(R.string.theme_preset_sunset)) }
-                    )
-                    FilterChip(
-                        selected = themeCustomization.accentHex.equals("#78FFD6", ignoreCase = true),
-                        onClick = {
-                            onThemeCustomization(
-                                themeCustomization.copy(
-                                    accentHex = "#78FFD6",
-                                    backgroundTopHex = "#122A2B",
-                                    backgroundMiddleHex = "#0F1F2B",
-                                    backgroundBottomHex = "#1A1433"
-                                )
-                            )
-                        },
-                        label = { Text(stringResource(R.string.theme_preset_mint)) }
-                    )
+                Text(stringResource(R.string.theme_preset_title), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        ThemePresets.Aurora to R.string.theme_preset_aurora,
+                        ThemePresets.Sunset to R.string.theme_preset_sunset,
+                        ThemePresets.Mint to R.string.theme_preset_mint,
+                        ThemePresets.Royal to R.string.theme_preset_royal,
+                        ThemePresets.Oled to R.string.theme_preset_oled,
+                        ThemePresets.Amber to R.string.theme_preset_amber
+                    ).forEach { (preset, labelRes) ->
+                        FilterChip(
+                            selected = themeCustomization.accentHex.equals(preset.accentHex, ignoreCase = true) &&
+                                    themeCustomization.backgroundTopHex.equals(preset.backgroundTopHex, ignoreCase = true),
+                            onClick = { onThemeCustomization(preset) },
+                            label = { Text(stringResource(labelRes)) }
+                        )
+                    }
                 }
                 Button(
                     onClick = { writeThemeLauncher.launch("tunertone-theme.json") },
@@ -442,6 +426,1196 @@ fun ProfileDialog(
             style = MaterialTheme.typography.bodySmall
         )
     }
+}
+
+enum class ThemeComponentSegment(val titleRes: Int, val icon: String) {
+    CARD_PLAYER(R.string.segment_card_player, "🎴"),
+    PLAY_BUTTON(R.string.segment_play_button, "▶"),
+    NAVBAR(R.string.segment_navbar, "▤"),
+    PROFILE(R.string.segment_profile, "👤"),
+    FRIENDS(R.string.segment_friends, "👥"),
+    BACKGROUND(R.string.segment_background, "🎨"),
+    TYPOGRAPHY(R.string.segment_typography, "🔤")
+}
+
+@Composable
+fun ThemeCustomizationPage(
+    themeMode: ThemeMode,
+    onThemeMode: (ThemeMode) -> Unit,
+    customization: ThemeCustomization,
+    onCustomizationChange: (ThemeCustomization) -> Unit,
+    onExportTheme: () -> String,
+    onImportTheme: (String) -> ThemeImportResult,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var activeSegment by remember { mutableStateOf(ThemeComponentSegment.CARD_PLAYER) }
+    var previewIsPlaying by remember { mutableStateOf(false) }
+
+    val writeThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                it.write(onExportTheme())
+            } ?: error("Tidak dapat membuka file.")
+        }.onSuccess {
+            Toast.makeText(context, context.getString(R.string.theme_exported), Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(context, context.getString(R.string.theme_export_failed), Toast.LENGTH_LONG).show()
+        }
+    }
+    val importThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BufferedReader(InputStreamReader(stream)).readText()
+            } ?: error("Tidak dapat membaca file.")
+        }.map { payload ->
+            onImportTheme(payload)
+        }.onSuccess { result ->
+            val message = if (result.ignoredMarketplaceMetadata) {
+                context.getString(R.string.theme_imported_ignored_marketplace)
+            } else {
+                context.getString(R.string.theme_imported)
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }.onFailure {
+            Toast.makeText(context, context.getString(R.string.theme_import_failed), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    SettingsPage(title = stringResource(R.string.profile_theme_settings), onBack = onBack) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. Segment Selector Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ThemeComponentSegment.entries.forEach { segment ->
+                    FilterChip(
+                        selected = activeSegment == segment,
+                        onClick = { activeSegment = segment },
+                        label = { Text("${segment.icon} " + stringResource(segment.titleRes)) }
+                    )
+                }
+            }
+
+            // 2. Segment-Specific Live Preview Box
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${activeSegment.icon} " + stringResource(activeSegment.titleRes),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            stringResource(R.string.theme_preview_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    when (activeSegment) {
+                        ThemeComponentSegment.CARD_PLAYER -> {
+                            ComponentCard(
+                                style = customization.trackCard,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = customization.trackCard.accentColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary).copy(alpha = 0.2f)
+                                        ) {
+                                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                                Text("♫", color = customization.trackCard.accentColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary), fontSize = 22.sp)
+                                            }
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "Betapa Aku Mencintaimu",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                color = customization.trackCard.textColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurface)
+                                            )
+                                            Text(
+                                                "Vagetoz",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = customization.trackCard.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant)
+                                            )
+                                        }
+                                        Text("♥", color = customization.trackCard.accentColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary), fontSize = 20.sp)
+                                        Text("⋮", color = customization.trackCard.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant), fontSize = 20.sp)
+                                    }
+                                    Slider(value = 0.4f, onValueChange = {}, enabled = false)
+                                }
+                            }
+                        }
+
+                        ThemeComponentSegment.PLAY_BUTTON -> {
+                            val playCol = customization.playButton.bgColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary)
+                            val nextCol = customization.nextButton.iconColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary)
+                            val prevCol = customization.prevButton.iconColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary)
+                            val shufCol = customization.shuffleButton.activeColorHex.toComposeColorOr(MaterialTheme.colorScheme.secondary)
+                            val repCol = customization.repeatButton.activeColorHex.toComposeColorOr(MaterialTheme.colorScheme.secondary)
+
+                            val playRad = customization.playButton.cornerRadiusDp.dp
+                            val nextRad = customization.nextButton.cornerRadiusDp.dp
+                            val prevRad = customization.prevButton.cornerRadiusDp.dp
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(LocalThemeRuntimeTokens.current.cardCornerRadius),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("⇄", fontSize = 18.sp, color = shufCol)
+
+                                    // Previous / Back Button Preview
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .neumorphic(prevRad),
+                                        shape = RoundedCornerShape(prevRad),
+                                        color = customization.prevButton.bgColorHex.toComposeColorOr(MaterialTheme.colorScheme.surface)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text("⏮", fontSize = 20.sp, color = prevCol)
+                                        }
+                                    }
+
+                                    // Main Play / Pause Button Preview
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .neumorphic(playRad)
+                                            .clickable { previewIsPlaying = !previewIsPlaying },
+                                        shape = RoundedCornerShape(playRad),
+                                        color = playCol
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(if (previewIsPlaying) "Ⅱ" else "▶", fontSize = 24.sp, color = customization.playButton.iconColorHex.toComposeColorOr(Color.White))
+                                        }
+                                    }
+
+                                    // Next Button Preview
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .neumorphic(nextRad),
+                                        shape = RoundedCornerShape(nextRad),
+                                        color = customization.nextButton.bgColorHex.toComposeColorOr(MaterialTheme.colorScheme.surface)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text("⏭", fontSize = 20.sp, color = nextCol)
+                                        }
+                                    }
+
+                                    Text("↻", fontSize = 18.sp, color = repCol)
+                                }
+                            }
+                        }
+
+                        ThemeComponentSegment.NAVBAR -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(LocalThemeRuntimeTokens.current.cardCornerRadius),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceAround,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    listOf("Diputar" to "♫", "Pustaka" to "▤", "Cari" to "⌕", "Playlist" to "♥", "Teman" to "☻", "Profil" to "👤").forEachIndexed { index, (label, icon) ->
+                                        val isSelected = index == 1
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                icon,
+                                                fontSize = 18.sp,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ThemeComponentSegment.PROFILE -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(LocalThemeRuntimeTokens.current.cardCornerRadius),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                    ) {
+                                        Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
+                                            Text("👤", fontSize = 24.sp)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Alya (Profil Utama)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text("Menikmati musik akustik 🎧", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+
+                        ThemeComponentSegment.FRIENDS -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(LocalThemeRuntimeTokens.current.cardCornerRadius),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)
+                                    ) {
+                                        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                                            Text("☻", color = MaterialTheme.colorScheme.secondary, fontSize = 22.sp)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Bima", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Mendengarkan: Munajat Cinta — Ahmad Dhani", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+
+                        ThemeComponentSegment.BACKGROUND -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(110.dp)
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(tunerBackground()),
+                                color = Color.Transparent
+                            ) {
+                                Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth().neumorphic(14.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                    ) {
+                                        Text(
+                                            "Sampel Gradien Latar Belakang",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(12.dp),
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        ThemeComponentSegment.TYPOGRAPHY -> {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(LocalThemeRuntimeTokens.current.cardCornerRadius),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("Tuner Tone Player", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text("Betapa Aku Mencintaimu", style = MaterialTheme.typography.titleMedium)
+                                    Text("Vagetoz — Album Pop Indonesia", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Sample rate: 44.1 kHz • PCM 16-bit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Segment Specific Controls
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.theme_colors_section) + " — " + stringResource(activeSegment.titleRes),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    when (activeSegment) {
+                        ThemeComponentSegment.CARD_PLAYER -> {
+                            Text("Gaya Latar Kartu Lagu", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    ThemeBackgroundStyle.SOLID to "Warna Solid",
+                                    ThemeBackgroundStyle.GRADIENT to "Gradien",
+                                    ThemeBackgroundStyle.TRANSPARENT to "Transparan (Glass)"
+                                ).forEach { (bgStyle, labelStr) ->
+                                    FilterChip(
+                                        selected = customization.trackCard.bgStyle == bgStyle,
+                                        onClick = { onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(bgStyle = bgStyle))) },
+                                        label = { Text(labelStr) }
+                                    )
+                                }
+                            }
+
+                            ColorPickerField(
+                                label = "Warna Kartu Utama",
+                                currentHex = customization.trackCard.bgColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(bgColorHex = newHex)))
+                                }
+                            )
+
+                            if (customization.trackCard.bgStyle == ThemeBackgroundStyle.GRADIENT) {
+                                ColorPickerField(
+                                    label = "Warna Akhir Gradien",
+                                    currentHex = customization.trackCard.bgGradientEndHex,
+                                    onColorSelected = { newHex ->
+                                        onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(bgGradientEndHex = newHex)))
+                                    }
+                                )
+                            }
+
+                            ColorPickerField(
+                                label = "Warna Teks Judul Lagu",
+                                currentHex = customization.trackCard.textColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(textColorHex = newHex)))
+                                }
+                            )
+
+                            ColorPickerField(
+                                label = "Warna Subteks (Artis / Durasi)",
+                                currentHex = customization.trackCard.subtextColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(subtextColorHex = newHex)))
+                                }
+                            )
+
+                            ColorPickerField(
+                                label = "Warna Aksen (Tombol Suka)",
+                                currentHex = customization.trackCard.accentColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(accentColorHex = newHex)))
+                                }
+                            )
+
+                            ColorPickerField(
+                                label = "Warna Garis Border Kartu",
+                                currentHex = customization.trackCard.borderColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(borderColorHex = newHex)))
+                                }
+                            )
+
+                            Text("Ketebalan Border Kartu: ${customization.trackCard.borderWidthDp.toInt()} dp", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = customization.trackCard.borderWidthDp,
+                                onValueChange = { newW ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(borderWidthDp = newW.coerceIn(0f, 6f))))
+                                },
+                                valueRange = 0f..6f
+                            )
+
+                            Text("Radius Sudut Kartu Lagu: ${customization.trackCard.cornerRadiusDp.toInt()} dp", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = customization.trackCard.cornerRadiusDp,
+                                onValueChange = { newR ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(cornerRadiusDp = newR.coerceIn(0f, 40f))))
+                                },
+                                valueRange = 0f..40f
+                            )
+
+                            Text("Intensitas Bayangan: ${String.format(Locale.getDefault(), "%.0f%%", customization.trackCard.shadowStrength * 100)}", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = customization.trackCard.shadowStrength,
+                                onValueChange = { newS ->
+                                    onCustomizationChange(customization.copy(trackCard = customization.trackCard.copy(shadowStrength = newS.coerceIn(0f, 2f))))
+                                },
+                                valueRange = 0f..2f
+                            )
+                        }
+
+                        ThemeComponentSegment.PLAY_BUTTON -> {
+                            Text("▶ Tombol Play / Pause Utama", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            ColorPickerField(
+                                label = "Warna Tombol Play",
+                                currentHex = customization.playButton.bgColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(playButton = customization.playButton.copy(bgColorHex = newHex)))
+                                }
+                            )
+                            ColorPickerField(
+                                label = "Warna Ikon Play",
+                                currentHex = customization.playButton.iconColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(playButton = customization.playButton.copy(iconColorHex = newHex)))
+                                }
+                            )
+                            Text("Radius Sudut Tombol Play: ${customization.playButton.cornerRadiusDp.toInt()} dp", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = customization.playButton.cornerRadiusDp,
+                                onValueChange = { newRad ->
+                                    onCustomizationChange(customization.copy(playButton = customization.playButton.copy(cornerRadiusDp = newRad.coerceIn(0f, 50f))))
+                                },
+                                valueRange = 0f..50f
+                            )
+
+                            Text("⏭ Tombol Berikutnya (Next)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            ColorPickerField(
+                                label = "Warna Tombol Next",
+                                currentHex = customization.nextButton.bgColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(nextButton = customization.nextButton.copy(bgColorHex = newHex)))
+                                }
+                            )
+                            ColorPickerField(
+                                label = "Warna Ikon Next",
+                                currentHex = customization.nextButton.iconColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(nextButton = customization.nextButton.copy(iconColorHex = newHex)))
+                                }
+                            )
+                            Text("Radius Sudut Tombol Next: ${customization.nextButton.cornerRadiusDp.toInt()} dp", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = customization.nextButton.cornerRadiusDp,
+                                onValueChange = { newRad ->
+                                    onCustomizationChange(customization.copy(nextButton = customization.nextButton.copy(cornerRadiusDp = newRad.coerceIn(0f, 50f))))
+                                },
+                                valueRange = 0f..50f
+                            )
+
+                            Text("⏮ Tombol Sebelumnya (Back / Previous)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            ColorPickerField(
+                                label = "Warna Tombol Back",
+                                currentHex = customization.prevButton.bgColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(prevButton = customization.prevButton.copy(bgColorHex = newHex)))
+                                }
+                            )
+                            ColorPickerField(
+                                label = "Warna Ikon Back",
+                                currentHex = customization.prevButton.iconColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(prevButton = customization.prevButton.copy(iconColorHex = newHex)))
+                                }
+                            )
+                            Text("Radius Sudut Tombol Back: ${customization.prevButton.cornerRadiusDp.toInt()} dp", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = customization.prevButton.cornerRadiusDp,
+                                onValueChange = { newRad ->
+                                    onCustomizationChange(customization.copy(prevButton = customization.prevButton.copy(cornerRadiusDp = newRad.coerceIn(0f, 50f))))
+                                },
+                                valueRange = 0f..50f
+                            )
+
+                            Text("🔀 Tombol Acak (Shuffle)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            ColorPickerField(
+                                label = "Warna Shuffle Aktif",
+                                currentHex = customization.shuffleButton.activeColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(shuffleButton = customization.shuffleButton.copy(activeColorHex = newHex)))
+                                }
+                            )
+
+                            Text("🔁 Tombol Ulangi (Repeat)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            ColorPickerField(
+                                label = "Warna Repeat Aktif",
+                                currentHex = customization.repeatButton.activeColorHex,
+                                onColorSelected = { newHex ->
+                                    onCustomizationChange(customization.copy(repeatButton = customization.repeatButton.copy(activeColorHex = newHex)))
+                                }
+                            )
+                        }
+
+                        ThemeComponentSegment.NAVBAR -> {
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_surface),
+                                currentHex = customization.surfaceHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(surfaceHex = it)) }
+                            )
+
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_accent),
+                                currentHex = customization.accentHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(accentHex = it)) }
+                            )
+
+                            Text(stringResource(R.string.theme_card_corner_radius) + ": ${customization.cardCornerRadiusDp.toInt()} dp", style = MaterialTheme.typography.titleSmall)
+                            Slider(
+                                value = customization.cardCornerRadiusDp,
+                                onValueChange = { onCustomizationChange(customization.copy(cardCornerRadiusDp = it.coerceIn(4f, 36f))) },
+                                valueRange = 4f..36f
+                            )
+                        }
+
+                        ThemeComponentSegment.PROFILE -> {
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_surface),
+                                currentHex = customization.surfaceHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(surfaceHex = it)) }
+                            )
+
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_accent),
+                                currentHex = customization.accentHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(accentHex = it)) }
+                            )
+
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_on_surface),
+                                currentHex = customization.onSurfaceHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(onSurfaceHex = it)) }
+                            )
+                        }
+
+                        ThemeComponentSegment.FRIENDS -> {
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_surface),
+                                currentHex = customization.surfaceHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(surfaceHex = it)) }
+                            )
+
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_secondary),
+                                currentHex = customization.secondaryHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(secondaryHex = it)) }
+                            )
+
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_color_on_surface),
+                                currentHex = customization.onSurfaceHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(onSurfaceHex = it)) }
+                            )
+                        }
+
+                        ThemeComponentSegment.BACKGROUND -> {
+                            Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ThemeMode.entries.forEach { mode ->
+                                    val label = when (mode) {
+                                        ThemeMode.SYSTEM -> R.string.theme_system
+                                        ThemeMode.LIGHT -> R.string.theme_light
+                                        ThemeMode.DARK -> R.string.theme_dark
+                                    }
+                                    FilterChip(
+                                        selected = mode == themeMode,
+                                        onClick = { onThemeMode(mode) },
+                                        label = { Text(stringResource(label)) }
+                                    )
+                                }
+                            }
+
+                            Text(stringResource(R.string.theme_background_gradient), style = MaterialTheme.typography.titleSmall)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ThemeColorPalettes.GRADIENTS.forEachIndexed { _, (top, mid, bot) ->
+                                    val isSelected = customization.backgroundTopHex.equals(top, ignoreCase = true) &&
+                                            customization.backgroundMiddleHex.equals(mid, ignoreCase = true) &&
+                                            customization.backgroundBottomHex.equals(bot, ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 54.dp, height = 36.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Brush.verticalGradient(listOf(top.toComposeColorOr(Color.Black), mid.toComposeColorOr(Color.Black), bot.toComposeColorOr(Color.Black))))
+                                            .border(width = if (isSelected) 3.dp else 1.dp, color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, shape = RoundedCornerShape(8.dp))
+                                            .clickable { onCustomizationChange(customization.copy(backgroundTopHex = top, backgroundMiddleHex = mid, backgroundBottomHex = bot)) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_background_top),
+                                currentHex = customization.backgroundTopHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(backgroundTopHex = it)) }
+                            )
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_background_mid),
+                                currentHex = customization.backgroundMiddleHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(backgroundMiddleHex = it)) }
+                            )
+                            ColorPickerField(
+                                label = stringResource(R.string.theme_background_bottom),
+                                currentHex = customization.backgroundBottomHex,
+                                onColorSelected = { onCustomizationChange(customization.copy(backgroundBottomHex = it)) }
+                            )
+                        }
+
+                        ThemeComponentSegment.TYPOGRAPHY -> {
+                            Text(stringResource(R.string.theme_font_family), style = MaterialTheme.typography.titleSmall)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ThemeFontFamily.entries.forEach { family ->
+                                    val label = when (family) {
+                                        ThemeFontFamily.DEFAULT -> R.string.theme_font_default
+                                        ThemeFontFamily.SERIF -> R.string.theme_font_serif
+                                        ThemeFontFamily.MONOSPACE -> R.string.theme_font_monospace
+                                        ThemeFontFamily.CURSIVE -> R.string.theme_font_cursive
+                                    }
+                                    FilterChip(
+                                        selected = customization.fontFamily == family,
+                                        onClick = { onCustomizationChange(customization.copy(fontFamily = family)) },
+                                        label = { Text(stringResource(label)) }
+                                    )
+                                }
+                            }
+
+                            Text(stringResource(R.string.theme_font_weight), style = MaterialTheme.typography.titleSmall)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ThemeFontWeight.entries.forEach { weight ->
+                                    val label = when (weight) {
+                                        ThemeFontWeight.NORMAL -> R.string.theme_weight_normal
+                                        ThemeFontWeight.MEDIUM -> R.string.theme_weight_medium
+                                        ThemeFontWeight.BOLD -> R.string.theme_weight_bold
+                                    }
+                                    FilterChip(
+                                        selected = customization.fontWeight == weight,
+                                        onClick = { onCustomizationChange(customization.copy(fontWeight = weight)) },
+                                        label = { Text(stringResource(label)) }
+                                    )
+                                }
+                            }
+
+                            Text(stringResource(R.string.theme_typography_scale) + ": " + String.format(Locale.getDefault(), "%.0f%%", customization.typographyScale * 100), style = MaterialTheme.typography.titleSmall)
+                            Slider(
+                                value = customization.typographyScale,
+                                onValueChange = { onCustomizationChange(customization.copy(typographyScale = it.coerceIn(0.85f, 1.25f))) },
+                                valueRange = 0.85f..1.25f
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Global Presets Bar
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.theme_preset_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            ThemePresets.Aurora to R.string.theme_preset_aurora,
+                            ThemePresets.Sunset to R.string.theme_preset_sunset,
+                            ThemePresets.Mint to R.string.theme_preset_mint,
+                            ThemePresets.Royal to R.string.theme_preset_royal,
+                            ThemePresets.Oled to R.string.theme_preset_oled,
+                            ThemePresets.Amber to R.string.theme_preset_amber
+                        ).forEach { (preset, labelRes) ->
+                            FilterChip(
+                                selected = customization.accentHex.equals(preset.accentHex, ignoreCase = true) &&
+                                        customization.backgroundTopHex.equals(preset.backgroundTopHex, ignoreCase = true),
+                                onClick = { onCustomizationChange(preset) },
+                                label = { Text(stringResource(labelRes)) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Actions Bar
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { onCustomizationChange(ThemePresets.Aurora) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.theme_reset_default))
+                    }
+                    Button(
+                        onClick = { writeThemeLauncher.launch("tunertone-theme.json") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.theme_export))
+                    }
+                    Button(
+                        onClick = { importThemeLauncher.launch(arrayOf("application/json", "text/plain")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.theme_import))
+                    }
+                    Text(
+                        stringResource(R.string.theme_share_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ColorPickerField(
+    label: String,
+    currentHex: String,
+    onColorSelected: (String) -> Unit
+) {
+    var showDialog by remember { mutableStateOf(false) }
+
+    Surface(
+        onClick = { showDialog = true },
+        modifier = Modifier
+            .fillMaxWidth()
+            .neumorphic(14.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    currentHex.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(currentHex.toComposeColorOr(Color.Transparent))
+                        .border(
+                            width = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            shape = CircleShape
+                        )
+                )
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        stringResource(R.string.theme_pick_color),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    if (showDialog) {
+        ColorWheelDialog(
+            title = label,
+            currentHex = currentHex,
+            onColorSelected = onColorSelected,
+            onDismiss = { showDialog = false }
+        )
+    }
+}
+
+@Composable
+fun ColorWheelDialog(
+    title: String,
+    currentHex: String,
+    onColorSelected: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var workingHex by remember(currentHex) { mutableStateOf(currentHex) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ColorWheelPicker(
+                    currentHex = workingHex,
+                    onColorSelected = { newHex ->
+                        workingHex = newHex
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onColorSelected(workingHex)
+                    onDismiss()
+                }
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Composable
+fun ColorWheelPicker(
+    currentHex: String,
+    onColorSelected: (String) -> Unit
+) {
+    val initialColor = currentHex.toComposeColorOr(Color.Cyan)
+    val hsvArray = remember(currentHex) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(initialColor.toArgb(), hsv)
+        hsv
+    }
+    var hue by remember(currentHex) { mutableFloatStateOf(hsvArray[0]) }
+    var saturation by remember(currentHex) { mutableFloatStateOf(hsvArray[1]) }
+    var brightness by remember(currentHex) { mutableFloatStateOf(hsvArray[2]) }
+    var savedSwatches by remember {
+        mutableStateOf(listOf("#43D9FF", "#FF8A65", "#78FFD6", "#C084FC", "#F59E0B", "#FFFFFF"))
+    }
+
+    fun updateColor(h: Float, s: Float, v: Float) {
+        hue = h.coerceIn(0f, 360f)
+        saturation = s.coerceIn(0f, 1f)
+        brightness = v.coerceIn(0f, 1f)
+        val colorInt = android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+        val hex = "#%06X".format(Locale.US, 0xFFFFFF and colorInt)
+        onColorSelected(hex)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neumorphic(18.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Color Wheel Canvas
+                Box(
+                    modifier = Modifier
+                        .size(170.dp)
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(160.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    val centerX = size.width / 2f
+                                    val centerY = size.height / 2f
+                                    val dx = offset.x - centerX
+                                    val dy = offset.y - centerY
+                                    val radius = size.width / 2f
+                                    val dist = kotlin.math.hypot(dx, dy)
+                                    val newSat = (dist / radius).coerceIn(0f, 1f)
+                                    val rad = kotlin.math.atan2(dy, dx)
+                                    val deg = (Math.toDegrees(rad.toDouble()).toFloat() + 360f) % 360f
+                                    updateColor(deg, newSat, brightness)
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    val offset = change.position
+                                    val centerX = size.width / 2f
+                                    val centerY = size.height / 2f
+                                    val dx = offset.x - centerX
+                                    val dy = offset.y - centerY
+                                    val radius = size.width / 2f
+                                    val dist = kotlin.math.hypot(dx, dy)
+                                    val newSat = (dist / radius).coerceIn(0f, 1f)
+                                    val rad = kotlin.math.atan2(dy, dx)
+                                    val deg = (Math.toDegrees(rad.toDouble()).toFloat() + 360f) % 360f
+                                    updateColor(deg, newSat, brightness)
+                                }
+                            }
+                    ) {
+                        val radius = size.width / 2f
+                        val centerOffset = Offset(radius, radius)
+                        val sweepColors = listOf(
+                            Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red
+                        )
+                        drawCircle(
+                            brush = Brush.sweepGradient(sweepColors, center = centerOffset),
+                            radius = radius
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color.White, Color.Transparent),
+                                center = centerOffset,
+                                radius = radius
+                            ),
+                            radius = radius
+                        )
+                        if (brightness < 1.0f) {
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 1.0f - brightness),
+                                radius = radius
+                            )
+                        }
+
+                        val selectorAngleRad = Math.toRadians(hue.toDouble()).toFloat()
+                        val selectorDist = saturation * radius
+                        val thumbX = radius + selectorDist * kotlin.math.cos(selectorAngleRad)
+                        val thumbY = radius + selectorDist * kotlin.math.sin(selectorAngleRad)
+
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.4f),
+                            radius = 12.dp.toPx(),
+                            center = Offset(thumbX, thumbY)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 10.dp.toPx(),
+                            center = Offset(thumbX, thumbY),
+                            style = Stroke(width = 3.dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color.hsv(hue, saturation, brightness),
+                            radius = 7.dp.toPx(),
+                            center = Offset(thumbX, thumbY)
+                        )
+                    }
+                }
+
+                // Vertical Brightness Bar
+                Column(
+                    modifier = Modifier
+                        .height(160.dp)
+                        .width(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(18.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.hsv(hue, saturation, 1.0f),
+                                        Color.Black
+                                    )
+                                )
+                            )
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    val newV = (1.0f - (offset.y / size.height)).coerceIn(0f, 1f)
+                                    updateColor(hue, saturation, newV)
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    val newV = (1.0f - (change.position.y / size.height)).coerceIn(0f, 1f)
+                                    updateColor(hue, saturation, newV)
+                                }
+                            },
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        val pointerYRatio = (1.0f - brightness).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .offset(y = (150.dp * pointerYRatio))
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color.White)
+                                .border(1.dp, Color.Black.copy(alpha = 0.5f), RoundedCornerShape(3.dp))
+                        )
+                    }
+                }
+            }
+
+            // Hex Display Badge
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF1E2638),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        currentHex.uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(currentHex.toComposeColorOr(Color.Transparent))
+                            .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                    )
+                }
+            }
+
+            // Quick Swatches Bar (+ Add Swatch Button)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = {
+                        val currentUpper = currentHex.uppercase()
+                        if (currentUpper !in savedSwatches) {
+                            savedSwatches = listOf(currentUpper) + savedSwatches.take(7)
+                        }
+                    },
+                    modifier = Modifier.size(36.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("＋", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                savedSwatches.forEach { hex ->
+                    val color = hex.toComposeColorOr(Color.Gray)
+                    val isSelected = currentHex.equals(hex, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(color)
+                            .border(
+                                width = if (isSelected) 3.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                onColorSelected(hex)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSelected) {
+                            Text(
+                                "✓",
+                                color = if (color.luminance() > 0.5f) Color.Black else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorPickerSection(
+    colors: List<String> = ThemeColorPalettes.SPECTRUM_BASE_COLORS,
+    currentHex: String,
+    onColorSelected: (String) -> Unit
+) {
+    ColorWheelPicker(currentHex = currentHex, onColorSelected = onColorSelected)
 }
 
 @Composable

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,6 +52,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +89,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -140,7 +144,7 @@ fun MusicScreen(
     val back = {
         page = when (page) {
             "advanced" -> "audio"
-            "audio", "settings" -> "profile"
+            "audio", "theme", "settings" -> "profile"
             "player" -> playerOrigin
             else -> "library"
         }
@@ -302,11 +306,21 @@ fun MusicScreen(
             )
         } else if (page == "advanced") {
             AdvancedEqualizerPage(state.advancedEq, state.audioEffects.error, viewModel, back)
+        } else if (page == "theme") {
+            ThemeCustomizationPage(
+                themeMode = state.themeMode,
+                onThemeMode = viewModel::setThemeMode,
+                customization = state.themeCustomization,
+                onCustomizationChange = viewModel::setThemeCustomization,
+                onExportTheme = viewModel::exportThemeCustomization,
+                onImportTheme = viewModel::importThemeCustomization,
+                onBack = back
+            )
         } else Scaffold(
-            modifier = Modifier.background(tunerBackground()),
+            modifier = Modifier.fillMaxSize().background(tunerBackground()),
             containerColor = Color.Transparent,
             bottomBar = {
-                Column {
+                Column(modifier = Modifier.navigationBarsPadding()) {
                     if (page != "player" && state.currentTrackId != null) {
                         MiniPlayer(state, onTogglePlayback = viewModel::togglePlayback, onOpen = {
                             playerOrigin = page
@@ -331,6 +345,7 @@ fun MusicScreen(
                         currentTrack = state.tracks.firstOrNull { it.id == state.currentTrackId },
                         isPlaying = state.isPlaying,
                         onAudio = { page = "audio" },
+                        onTheme = { page = "theme" },
                         playerSwipeEnabled = state.playerSwipeEnabled,
                         onPlayerSwipeEnabled = viewModel::setPlayerSwipeEnabled,
                         playerMode = state.playerMode,
@@ -463,6 +478,7 @@ fun MusicScreen(
                         tracks = contentTracks,
                         selectedTab = if (page == "playlist" || state.showQueue || state.showLiked) LibraryTab.SONGS else state.selectedTab,
                         likedTrackIds = state.likedTrackIds,
+                        customization = state.themeCustomization,
                         onToggleLike = viewModel::toggleLike,
                         onTrackAction = onTrackAction,
                         onPlayTrack = { track ->
@@ -470,7 +486,10 @@ fun MusicScreen(
                                 viewModel.playQueueTrack(state.queueTracks.indexOf(track))
                             } else {
                                 val trackIndex = contentTracks.indexOf(track)
-                                if (trackIndex >= 0) viewModel.playTracks(contentTracks, trackIndex)
+                                if (trackIndex >= 0) {
+                                    val playlistId = if (state.showLiked) LIKED_PLAYLIST_ID else null
+                                    viewModel.playTracks(contentTracks, trackIndex, playlistId)
+                                }
                             }
                         },
                         onPlayGroup = { groupTracks ->
@@ -607,6 +626,7 @@ private fun LibraryContent(
     tracks: List<AudioTrack>,
     selectedTab: LibraryTab,
     likedTrackIds: Set<Long>,
+    customization: ThemeCustomization,
     onToggleLike: (Long) -> Unit,
     onTrackAction: (AudioTrack, TrackAction) -> Unit,
     onPlayTrack: (AudioTrack) -> Unit,
@@ -629,6 +649,7 @@ private fun LibraryContent(
                 TrackRow(
                     track = track,
                     liked = track.id in likedTrackIds,
+                    customization = customization,
                     onToggleLike = { onToggleLike(track.id) },
                     onAction = { onTrackAction(track, it) },
                     onClick = { onPlayTrack(track) }
@@ -684,14 +705,14 @@ private fun GroupedLibrary(
 private fun TrackRow(
     track: AudioTrack,
     liked: Boolean,
+    customization: ThemeCustomization,
     onToggleLike: () -> Unit,
     onAction: (TrackAction) -> Unit,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp).neumorphic(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
+    ComponentCard(
+        style = customization.trackCard,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
         onClick = onClick
     ) {
         Row(
@@ -701,7 +722,7 @@ private fun TrackRow(
         ) {
             ArtworkImage(
                 uri = track.artworkUri,
-                modifier = Modifier.size(52.dp).clip(MaterialTheme.shapes.medium),
+                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)),
                 fallbackLabel = track.title.take(1).uppercase()
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -709,26 +730,27 @@ private fun TrackRow(
                     text = track.title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = customization.trackCard.textColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurface)
                 )
                 Text(
                     text = track.artist,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = customization.trackCard.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant)
                 )
             }
             Text(
                 text = formatDuration(track.durationMs),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = customization.trackCard.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant)
             )
             val likeDescription = stringResource(if (liked) R.string.unlike_song else R.string.like_song)
             IconButton(onClick = onToggleLike, modifier = Modifier.semantics {
                 contentDescription = likeDescription
             }) {
-                Text(if (liked) "♥" else "♡", color = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (liked) "♥" else "♡", color = if (liked) customization.trackCard.accentColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary) else customization.trackCard.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant))
             }
             val moreDescription = stringResource(R.string.more_options)
             Box(Modifier.semantics { contentDescription = moreDescription }) {
@@ -743,8 +765,10 @@ private fun PlayerModeSelector(mode: PlayerMode, onSelect: (PlayerMode) -> Unit)
     var expanded by remember { mutableStateOf(false) }
     val label = when (mode) {
         PlayerMode.TURNTABLE -> R.string.player_mode_turntable
-        PlayerMode.SWIPE -> R.string.player_mode_swipe
-        PlayerMode.SPECTRUM -> R.string.player_mode_spectrum
+        PlayerMode.CARD -> R.string.player_mode_card
+        PlayerMode.WAVE -> R.string.player_mode_wave
+        PlayerMode.VU -> R.string.player_mode_vu
+        PlayerMode.BAR -> R.string.player_mode_bar
     }
     Box {
         TextButton(onClick = { expanded = true }) {
@@ -754,8 +778,10 @@ private fun PlayerModeSelector(mode: PlayerMode, onSelect: (PlayerMode) -> Unit)
             PlayerMode.entries.forEach { option ->
                 val optionLabel = when (option) {
                     PlayerMode.TURNTABLE -> R.string.player_mode_turntable
-                    PlayerMode.SWIPE -> R.string.player_mode_swipe
-                    PlayerMode.SPECTRUM -> R.string.player_mode_spectrum
+                    PlayerMode.CARD -> R.string.player_mode_card
+                    PlayerMode.WAVE -> R.string.player_mode_wave
+                    PlayerMode.VU -> R.string.player_mode_vu
+                    PlayerMode.BAR -> R.string.player_mode_bar
                 }
                 DropdownMenuItem(text = { Text(stringResource(optionLabel)) }, onClick = {
                     onSelect(option)
@@ -777,15 +803,19 @@ fun ProfileAvatar(photoUri: String?, modifier: Modifier = Modifier) {
 }
 
 private fun PlayerMode.next(): PlayerMode = when (this) {
-    PlayerMode.TURNTABLE -> PlayerMode.SWIPE
-    PlayerMode.SWIPE -> PlayerMode.SPECTRUM
-    PlayerMode.SPECTRUM -> PlayerMode.TURNTABLE
+    PlayerMode.TURNTABLE -> PlayerMode.CARD
+    PlayerMode.CARD -> PlayerMode.WAVE
+    PlayerMode.WAVE -> PlayerMode.VU
+    PlayerMode.VU -> PlayerMode.BAR
+    PlayerMode.BAR -> PlayerMode.TURNTABLE
 }
 
 private fun PlayerMode.previous(): PlayerMode = when (this) {
-    PlayerMode.TURNTABLE -> PlayerMode.SPECTRUM
-    PlayerMode.SWIPE -> PlayerMode.TURNTABLE
-    PlayerMode.SPECTRUM -> PlayerMode.SWIPE
+    PlayerMode.TURNTABLE -> PlayerMode.BAR
+    PlayerMode.CARD -> PlayerMode.TURNTABLE
+    PlayerMode.WAVE -> PlayerMode.CARD
+    PlayerMode.VU -> PlayerMode.WAVE
+    PlayerMode.BAR -> PlayerMode.VU
 }
 
 private enum class SearchField { ALL, TITLE, ARTIST, ALBUM, GENRE }
@@ -924,6 +954,7 @@ private fun SearchPage(
             tracks = results,
             selectedTab = LibraryTab.SONGS,
             likedTrackIds = state.likedTrackIds,
+            customization = state.themeCustomization,
             onToggleLike = viewModel::toggleLike,
             onTrackAction = onTrackAction,
             onPlayTrack = { track -> viewModel.playTracks(results, results.indexOf(track)) },
@@ -937,7 +968,7 @@ private fun MiniPlayer(state: MusicUiState, onOpen: () -> Unit, onTogglePlayback
     val track = state.tracks.firstOrNull { it.id == state.currentTrackId }
     Surface(
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).neumorphic(24.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).neumorphic(LocalThemeRuntimeTokens.current.cardCornerRadius),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
@@ -981,7 +1012,7 @@ private fun PlayerNavigation(
     photoUri: String?,
     onNavigate: (String) -> Unit
 ) {
-    Surface(color = MaterialTheme.colorScheme.background) {
+    Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                 .neumorphic(24.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
@@ -1074,7 +1105,9 @@ private fun FullPlayer(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val availableHeight = maxHeight
-    val artSize = minOf(maxWidth - 48.dp, maxHeight * 0.44f, 380.dp).coerceAtLeast(120.dp)
+    val artSize = minOf(maxWidth - 32.dp, maxHeight * 0.48f, 420.dp).coerceAtLeast(140.dp)
+    val artworkRadius = LocalThemeRuntimeTokens.current.cardCornerRadius
+    val artworkShape = RoundedCornerShape(artworkRadius)
     var swipeDrag by remember { mutableFloatStateOf(0f) }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -1098,38 +1131,54 @@ private fun FullPlayer(
             Spacer(Modifier.weight(1f))
         }
         Spacer(Modifier.weight(0.65f, fill = true))
-        if (PlayerSlot.ARTWORK in layoutConfig.slots) BoxWithConstraints(
+        if (PlayerSlot.ARTWORK in layoutConfig.slots) Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
             Box(
-                Modifier.size(artSize).neumorphic(32.dp)
-                    .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.extraLarge)
-                    .padding(10.dp),
+                Modifier.size(artSize).neumorphic(artworkRadius)
+                    .clip(artworkShape)
+                    .background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center
             ) {
                 when (state.playerMode) {
                     PlayerMode.TURNTABLE -> if (currentTrack != null) {
-                        TurntableArtwork(currentTrack, state.isPlaying, Modifier.fillMaxSize())
+                        TurntableArtwork(currentTrack, state.isPlaying, Modifier.fillMaxSize().padding(10.dp))
                     } else {
                         ArtworkImage(null, Modifier.fillMaxSize().clip(CircleShape), "♫")
                     }
-                    PlayerMode.SWIPE -> ArtworkImage(
+                    PlayerMode.CARD -> ArtworkImage(
                         currentTrack?.artworkUri,
-                        Modifier.fillMaxSize().clip(MaterialTheme.shapes.extraLarge),
+                        Modifier.fillMaxSize(),
                         currentTrack?.title?.take(1)?.uppercase() ?: "♫"
                     )
-                    PlayerMode.SPECTRUM -> Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        SpectrumVisualizer(
-                            spectrum = state.audioEffects.spectrum,
-                            available = state.audioEffects.visualizerAvailable,
-                            modifier = Modifier.fillMaxSize().padding(24.dp)
-                        )
-                    }
+                    PlayerMode.WAVE -> SpectrumVisualizer(
+                        spectrum = state.audioEffects.spectrum,
+                        waveform = state.audioEffects.waveform,
+                        available = state.audioEffects.visualizerAvailable,
+                        isPlaying = state.isPlaying,
+                        audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
+                        style = UltraMp3Style.WAVE,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    PlayerMode.VU -> SpectrumVisualizer(
+                        spectrum = state.audioEffects.spectrum,
+                        waveform = state.audioEffects.waveform,
+                        available = state.audioEffects.visualizerAvailable,
+                        isPlaying = state.isPlaying,
+                        audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
+                        style = UltraMp3Style.VU,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    PlayerMode.BAR -> SpectrumVisualizer(
+                        spectrum = state.audioEffects.spectrum,
+                        waveform = state.audioEffects.waveform,
+                        available = state.audioEffects.visualizerAvailable,
+                        isPlaying = state.isPlaying,
+                        audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
+                        style = UltraMp3Style.BAR,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
@@ -1208,7 +1257,7 @@ private fun NowPlayingPanel(
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
             when (state.playerMode) {
-                PlayerMode.SWIPE -> if (layoutConfig.slots == PlayerSlot.entries) {
+                PlayerMode.CARD -> if (layoutConfig.slots == PlayerSlot.entries) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1272,13 +1321,63 @@ private fun NowPlayingPanel(
                     PlaybackControls(state, viewModel)
                     PlaybackOptions(state, viewModel)
                 }
-                PlayerMode.SPECTRUM -> {
+                PlayerMode.WAVE -> {
                     SpectrumVisualizer(
                         spectrum = state.audioEffects.spectrum,
+                        waveform = state.audioEffects.waveform,
                         available = state.audioEffects.visualizerAvailable,
+                        isPlaying = state.isPlaying,
+                        audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
+                        style = UltraMp3Style.WAVE,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(112.dp)
+                            .height(130.dp)
+                    )
+                    TrackInfo(currentTrack)
+                    PlaybackSeekBar(
+                        state = state,
+                        viewModel = viewModel,
+                        sliderValue = sliderValue,
+                        onSliderValueChange = { sliderValue = it },
+                        onSeekingChange = { isSeeking = it }
+                    )
+                    PlaybackControls(state, viewModel)
+                    PlaybackOptions(state, viewModel)
+                }
+                PlayerMode.VU -> {
+                    SpectrumVisualizer(
+                        spectrum = state.audioEffects.spectrum,
+                        waveform = state.audioEffects.waveform,
+                        available = state.audioEffects.visualizerAvailable,
+                        isPlaying = state.isPlaying,
+                        audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
+                        style = UltraMp3Style.VU,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(130.dp)
+                    )
+                    TrackInfo(currentTrack)
+                    PlaybackSeekBar(
+                        state = state,
+                        viewModel = viewModel,
+                        sliderValue = sliderValue,
+                        onSliderValueChange = { sliderValue = it },
+                        onSeekingChange = { isSeeking = it }
+                    )
+                    PlaybackControls(state, viewModel)
+                    PlaybackOptions(state, viewModel)
+                }
+                PlayerMode.BAR -> {
+                    SpectrumVisualizer(
+                        spectrum = state.audioEffects.spectrum,
+                        waveform = state.audioEffects.waveform,
+                        available = state.audioEffects.visualizerAvailable,
+                        isPlaying = state.isPlaying,
+                        audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
+                        style = UltraMp3Style.BAR,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(130.dp)
                     )
                     TrackInfo(currentTrack)
                     PlaybackSeekBar(
@@ -1343,13 +1442,14 @@ private fun PlaybackSeekBar(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall)
-        Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelSmall)
+        Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun PlaybackControls(state: MusicUiState, viewModel: MusicViewModel, includeOptions: Boolean = false) {
+    val tokens = LocalThemeRuntimeTokens.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1359,22 +1459,40 @@ private fun PlaybackControls(state: MusicUiState, viewModel: MusicViewModel, inc
             AccessiblePlayerButton(
                 description = stringResource(R.string.shuffle),
                 selected = state.shuffleEnabled,
-                label = "⇄",
+                icon = painterResource(R.drawable.ic_shuffle),
+                selectedColor = tokens.shuffleButtonColor,
                 enabled = state.isConnected,
                 onClick = viewModel::toggleShuffle
             )
         }
-        AccessiblePlayerButton(
-            description = stringResource(R.string.previous),
-            label = "⏮",
-            enabled = state.isConnected,
-            onClick = viewModel::skipToPrevious
-        )
+
+        // Previous / Back Button
+        val prevColor = tokens.prevButtonColor
+        val prevRadius = tokens.prevButtonRadius
         Surface(
-            modifier = Modifier.neumorphic(50.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            modifier = Modifier.neumorphic(prevRadius),
+            shape = RoundedCornerShape(prevRadius),
+            color = prevColor,
+            contentColor = if (prevColor.luminance() > 0.5f) Color.Black else Color.White
+        ) {
+            AccessiblePlayerButton(
+                description = stringResource(R.string.previous),
+                label = "⏮",
+                enabled = state.isConnected,
+                raised = false,
+                contentColor = if (prevColor.luminance() > 0.5f) Color.Black else Color.White,
+                onClick = viewModel::skipToPrevious
+            )
+        }
+
+        // Play / Pause Button
+        val playColor = tokens.playButtonColor
+        val playRadius = tokens.playButtonRadius
+        Surface(
+            modifier = Modifier.neumorphic(playRadius),
+            shape = RoundedCornerShape(playRadius),
+            color = playColor,
+            contentColor = if (playColor.luminance() > 0.5f) Color.Black else Color.White
         ) {
             AccessiblePlayerButton(
                 description = if (state.isPlaying) {
@@ -1385,21 +1503,42 @@ private fun PlaybackControls(state: MusicUiState, viewModel: MusicViewModel, inc
                 label = if (state.isPlaying) "Ⅱ" else "▶",
                 enabled = state.isConnected && state.currentTrackId != null,
                 raised = false,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                contentColor = if (playColor.luminance() > 0.5f) Color.Black else Color.White,
                 onClick = viewModel::togglePlayback
             )
         }
-        AccessiblePlayerButton(
-            description = stringResource(R.string.next),
-            label = "⏭",
-            enabled = state.isConnected,
-            onClick = viewModel::skipToNext
-        )
+
+        // Next Button
+        val nextColor = tokens.nextButtonColor
+        val nextRadius = tokens.nextButtonRadius
+        Surface(
+            modifier = Modifier.neumorphic(nextRadius),
+            shape = RoundedCornerShape(nextRadius),
+            color = nextColor,
+            contentColor = if (nextColor.luminance() > 0.5f) Color.Black else Color.White
+        ) {
+            AccessiblePlayerButton(
+                description = stringResource(R.string.next),
+                label = "⏭",
+                enabled = state.isConnected,
+                raised = false,
+                contentColor = if (nextColor.luminance() > 0.5f) Color.Black else Color.White,
+                onClick = viewModel::skipToNext
+            )
+        }
+
         if (includeOptions) {
+            val isRepeatActive = state.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
+            val repeatIcon = if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
+                painterResource(R.drawable.ic_repeat_one)
+            } else {
+                painterResource(R.drawable.ic_repeat)
+            }
             AccessiblePlayerButton(
                 description = repeatDescription(state.repeatMode),
-                selected = state.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF,
-                label = repeatLabel(state.repeatMode),
+                selected = isRepeatActive,
+                icon = repeatIcon,
+                selectedColor = tokens.repeatButtonColor,
                 enabled = state.isConnected,
                 onClick = viewModel::cycleRepeatMode
             )
@@ -1409,6 +1548,7 @@ private fun PlaybackControls(state: MusicUiState, viewModel: MusicViewModel, inc
 
 @Composable
 private fun PlaybackOptions(state: MusicUiState, viewModel: MusicViewModel) {
+    val tokens = LocalThemeRuntimeTokens.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1417,14 +1557,22 @@ private fun PlaybackOptions(state: MusicUiState, viewModel: MusicViewModel) {
         AccessiblePlayerButton(
             description = stringResource(R.string.shuffle),
             selected = state.shuffleEnabled,
-            label = "⇄",
+            icon = painterResource(R.drawable.ic_shuffle),
+            selectedColor = tokens.shuffleButtonColor,
             enabled = state.isConnected,
             onClick = viewModel::toggleShuffle
         )
+        val isRepeatActive = state.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
+        val repeatIcon = if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
+            painterResource(R.drawable.ic_repeat_one)
+        } else {
+            painterResource(R.drawable.ic_repeat)
+        }
         AccessiblePlayerButton(
             description = repeatDescription(state.repeatMode),
-            selected = state.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF,
-            label = repeatLabel(state.repeatMode),
+            selected = isRepeatActive,
+            icon = repeatIcon,
+            selectedColor = tokens.repeatButtonColor,
             enabled = state.isConnected,
             onClick = viewModel::cycleRepeatMode
         )
@@ -1484,38 +1632,22 @@ private fun TurntableArtwork(
 @Composable
 private fun SpectrumVisualizer(
     spectrum: List<Float>,
+    waveform: List<Float> = emptyList(),
     available: Boolean,
+    isPlaying: Boolean = true,
+    audioFormatLabel: String? = null,
+    style: UltraMp3Style = UltraMp3Style.BAR,
     modifier: Modifier = Modifier
 ) {
-    if (!available) {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text(
-                stringResource(R.string.visualizer_unavailable),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        return
-    }
-    val barColor = MaterialTheme.colorScheme.primary
-    Canvas(modifier = modifier) {
-        val barCount = spectrum.size.coerceAtLeast(1)
-        val gap = size.width * 0.012f
-        val barWidth = (size.width - gap * (barCount - 1)) / barCount
-        spectrum.forEachIndexed { index, value ->
-            val barHeight = (size.height * value.coerceIn(0.04f, 1f))
-                .coerceAtLeast(size.height * 0.04f)
-            drawRoundRect(
-                color = barColor,
-                topLeft = androidx.compose.ui.geometry.Offset(
-                    x = index * (barWidth + gap),
-                    y = size.height - barHeight
-                ),
-                size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
-            )
-        }
-    }
+    UltraMp3Visualizer(
+        style = style,
+        spectrum = spectrum,
+        waveform = waveform,
+        available = available,
+        isPlaying = isPlaying,
+        audioFormatLabel = audioFormatLabel,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -1901,25 +2033,39 @@ private fun formatFrequency(frequencyHz: Int): String =
 @Composable
 private fun AccessiblePlayerButton(
     description: String,
-    label: String,
+    label: String? = null,
+    icon: Painter? = null,
     enabled: Boolean,
     selected: Boolean = false,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    selectedColor: Color = MaterialTheme.colorScheme.primary,
     raised: Boolean = true,
     onClick: () -> Unit
 ) {
+    val btnRadius = LocalThemeRuntimeTokens.current.buttonCornerRadius
+    val btnShape = RoundedCornerShape(btnRadius)
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = (if (raised) Modifier.neumorphic(50.dp)
-            .background(MaterialTheme.colorScheme.surface, CircleShape) else Modifier)
+        modifier = (if (raised) Modifier.neumorphic(btnRadius)
+            .background(MaterialTheme.colorScheme.surface, btnShape) else Modifier)
             .semantics { contentDescription = description }
     ) {
-        Text(
-            text = label,
-            color = (if (selected) MaterialTheme.colorScheme.primary else contentColor)
-                .copy(alpha = if (enabled) 1f else 0.38f)
-        )
+        val targetColor = if (selected) selectedColor else contentColor
+        val color = targetColor.copy(alpha = if (enabled) (if (selected) 1f else 0.65f) else 0.38f)
+        if (icon != null) {
+            Icon(
+                painter = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(22.dp)
+            )
+        } else if (label != null) {
+            Text(
+                text = label,
+                color = color
+            )
+        }
     }
 }
 

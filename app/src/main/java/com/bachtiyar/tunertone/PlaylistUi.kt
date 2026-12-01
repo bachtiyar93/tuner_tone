@@ -29,12 +29,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -55,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -334,27 +338,33 @@ fun PlaylistPage(
                 itemsIndexed(all, key = { _, item -> item.id }) { _, playlist ->
                     val active = state.activePlaylistId == playlist.id
                     val count = playlist.trackIds.count { it in tracksById }
-                    Surface(
-                        onClick = { openId = playlist.id },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp).neumorphic(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                    val cardStyle = if (active) {
+                        state.themeCustomization.trackCard.copy(
+                            borderColorHex = state.themeCustomization.trackCard.accentColorHex,
+                            borderWidthDp = 2f
+                        )
+                    } else {
+                        state.themeCustomization.trackCard
+                    }
+                    ComponentCard(
+                        style = cardStyle,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+                        onClick = { openId = playlist.id }
                     ) {
                         Row(
                             Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(if (playlist.id == LIKED_PLAYLIST_ID) "♥" else "≡", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(if (playlist.id == LIKED_PLAYLIST_ID) "♥" else "≡", fontSize = 22.sp, color = cardStyle.accentColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary))
                             Column(Modifier.weight(1f)) {
-                                Text(playlist.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(playlist.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = cardStyle.textColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurface))
                                 Text(
                                     stringResource(R.string.track_count, count),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = cardStyle.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                             }
-                            if (active) Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
+                            if (active) Surface(shape = RoundedCornerShape(50), color = cardStyle.accentColorHex.toComposeColorOr(MaterialTheme.colorScheme.primary)) {
                                 Text(
                                     (if (state.isPlaying) "▶ " else "") + stringResource(R.string.playlist_in_use),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -384,6 +394,7 @@ fun PlaylistPage(
     var draggingTrackId by rememberSaveable(playlist.id) { mutableStateOf<Long?>(null) }
     var dragOffsetY by rememberSaveable(playlist.id) { mutableStateOf(0f) }
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     if (showRename) {
         NameDialog(
             title = stringResource(R.string.rename_playlist), initial = playlist.name,
@@ -465,11 +476,44 @@ fun PlaylistPage(
                 style = MaterialTheme.typography.labelMedium
             )
         }
-        Button(
-            enabled = playableTracks.isNotEmpty(),
-            onClick = { viewModel.playTracks(playableTracks, 0, playlist.id) },
-            modifier = Modifier.padding(vertical = 8.dp)
-        ) { Text("▶ " + stringResource(R.string.play_playlist)) }
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                enabled = playableTracks.isNotEmpty(),
+                onClick = {
+                    viewModel.playTracks(playableTracks, 0, playlist.id)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_playing_playlist, playlist.name),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            ) { Text("▶ " + stringResource(R.string.play_playlist)) }
+
+            OutlinedButton(
+                enabled = playableTracks.isNotEmpty(),
+                onClick = {
+                    val shuffled = playableTracks.shuffled()
+                    viewModel.playTracks(shuffled, 0, playlist.id)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_playing_playlist, playlist.name),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_shuffle),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.shuffle))
+            }
+        }
         if (entries.isEmpty()) {
             Text(stringResource(R.string.playlist_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -526,12 +570,19 @@ fun PlaylistPage(
                         }
                     }
                 ) {
-                    Surface(
-                        onClick = { viewModel.playTracks(playableTracks, index, playlist.id) },
+                    val trackStyle = if (current) {
+                        state.themeCustomization.trackCard.copy(
+                            borderColorHex = state.themeCustomization.trackCard.accentColorHex,
+                            borderWidthDp = 2f
+                        )
+                    } else {
+                        state.themeCustomization.trackCard
+                    }
+                    ComponentCard(
+                        style = trackStyle,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 3.dp)
-                            .neumorphic()
+                            .padding(horizontal = 2.dp, vertical = 2.dp)
                             .offset {
                                 IntOffset(
                                     0,
@@ -571,8 +622,14 @@ fun PlaylistPage(
                                     }
                                 )
                             },
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                        onClick = {
+                            viewModel.playTracks(playableTracks, index, playlist.id)
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_playing_playlist, playlist.name),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     ) {
                         Row(
                             modifier = Modifier
@@ -583,7 +640,7 @@ fun PlaylistPage(
                         ) {
                             ArtworkImage(
                                 uri = track.artworkUri,
-                                modifier = Modifier.size(52.dp).clip(MaterialTheme.shapes.medium),
+                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)),
                                 fallbackLabel = track.title.take(1).uppercase()
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -591,20 +648,21 @@ fun PlaylistPage(
                                     text = (if (current) "▶ " else "") + track.title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = trackStyle.textColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurface)
                                 )
                                 Text(
                                     text = track.artist,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = trackStyle.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                             }
                             Text(
                                 text = formatTrackDuration(track.durationMs),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = trackStyle.subtextColorHex.toComposeColorOr(MaterialTheme.colorScheme.onSurfaceVariant)
                             )
                         }
                     }
