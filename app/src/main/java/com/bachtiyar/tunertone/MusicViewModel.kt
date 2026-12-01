@@ -27,10 +27,17 @@ import kotlinx.coroutines.withContext
 enum class LibraryTab { SONGS, ALBUMS, ARTISTS }
 enum class SortMode { TITLE, ARTIST, ALBUM }
 enum class PlayerMode {
-    TURNTABLE, CARD, WAVE, VU, BAR;
+    TURNTABLE, CARD,
+    WAVE, WAVE_STACK, WAVE_MIRROR, WAVE_RIBBON,
+    WAVE_LINE, WAVE_DOTTED, WAVE_PARTICLE, WAVE_FILL,
+    VU, BAR;
 
     val isVisualizer: Boolean
-        get() = this == WAVE || this == VU || this == BAR
+        get() = this in setOf(
+            WAVE, WAVE_STACK, WAVE_MIRROR, WAVE_RIBBON,
+            WAVE_LINE, WAVE_DOTTED, WAVE_PARTICLE, WAVE_FILL,
+            VU, BAR
+        )
 }
 
 data class MusicUiState(
@@ -127,6 +134,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             "TURNTABLE" -> PlayerMode.TURNTABLE
             "CARD", "SWIPE" -> PlayerMode.CARD
             "WAVE" -> PlayerMode.WAVE
+            "WAVE_STACK" -> PlayerMode.WAVE_STACK
+            "WAVE_MIRROR" -> PlayerMode.WAVE_MIRROR
+            "WAVE_RIBBON" -> PlayerMode.WAVE_RIBBON
+            "WAVE_LINE" -> PlayerMode.WAVE_LINE
+            "WAVE_DOTTED" -> PlayerMode.WAVE_DOTTED
+            "WAVE_PARTICLE" -> PlayerMode.WAVE_PARTICLE
+            "WAVE_FILL" -> PlayerMode.WAVE_FILL
             "VU" -> PlayerMode.VU
             "BAR", "SPECTRUM" -> PlayerMode.BAR
             else -> PlayerMode.CARD

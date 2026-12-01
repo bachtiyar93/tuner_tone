@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -32,33 +33,82 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.isActive
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Visualizer style choices for the UltraMP3-inspired player display.
  */
+private fun smoothVuGradient(level: Float): Color {
+    val stops = listOf(
+        0f to Color(0xFF35C9FF),
+        0.30f to Color(0xFF32E69A),
+        0.58f to Color(0xFFFFE66D),
+        0.78f to Color(0xFFFFA447),
+        1f to Color(0xFFFF4D67)
+    )
+    val clamped = level.coerceIn(0f, 1f)
+    val rightIndex = stops.indexOfFirst { it.first >= clamped }.let { if (it <= 0) 1 else it }
+    val left = stops[(rightIndex - 1).coerceAtLeast(0)]
+    val right = stops[rightIndex.coerceAtMost(stops.lastIndex)]
+    val fraction = if (right.first == left.first) 1f else ((clamped - left.first) / (right.first - left.first)).coerceIn(0f, 1f)
+    return lerp(left.second, right.second, fraction)
+}
+
 enum class UltraMp3Style {
     BAR,
     WAVE,
+    WAVE_STACK,
+    WAVE_MIRROR,
+    WAVE_RIBBON,
+    WAVE_LINE,
+    WAVE_DOTTED,
+    WAVE_PARTICLE,
+    WAVE_FILL,
     VU;
 
     fun next(): UltraMp3Style = when (this) {
         BAR -> WAVE
-        WAVE -> VU
+        WAVE -> WAVE_STACK
+        WAVE_STACK -> WAVE_MIRROR
+        WAVE_MIRROR -> WAVE_RIBBON
+        WAVE_RIBBON -> WAVE_LINE
+        WAVE_LINE -> WAVE_DOTTED
+        WAVE_DOTTED -> WAVE_PARTICLE
+        WAVE_PARTICLE -> WAVE_FILL
+        WAVE_FILL -> VU
         VU -> BAR
+    }
+
+    fun previous(): UltraMp3Style = when (this) {
+        BAR -> VU
+        WAVE -> BAR
+        WAVE_STACK -> WAVE
+        WAVE_MIRROR -> WAVE_STACK
+        WAVE_RIBBON -> WAVE_MIRROR
+        WAVE_LINE -> WAVE_RIBBON
+        WAVE_DOTTED -> WAVE_LINE
+        WAVE_PARTICLE -> WAVE_DOTTED
+        WAVE_FILL -> WAVE_PARTICLE
+        VU -> WAVE_FILL
     }
 }
 
@@ -96,9 +146,10 @@ fun UltraMp3Visualizer(
     val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
     val textPrimary = colorScheme.primary
     val textSecondary = colorScheme.onSurfaceVariant
+    val textMeasurer = rememberTextMeasurer()
 
-    val barCount = 20
-    val segmentCount = 14
+    val barCount = 64
+    val segmentCount = 24
 
     val smoothedLevels = remember { FloatArray(barCount) { 0f } }
     val peakLevels = remember { FloatArray(barCount) { 0f } }
@@ -107,6 +158,11 @@ fun UltraMp3Visualizer(
 
     var idlePhase by remember { mutableFloatStateOf(0f) }
     var lastFrameNano by remember { mutableLongStateOf(0L) }
+    var latestSpectrum by remember { mutableStateOf(spectrum) }
+
+    LaunchedEffect(spectrum) {
+        latestSpectrum = spectrum
+    }
 
     // Ballistics physics loop
     LaunchedEffect(isPlaying, available) {
@@ -121,12 +177,12 @@ fun UltraMp3Visualizer(
                     idlePhase = (idlePhase + dt * 2.5f) % (2f * Math.PI.toFloat())
                 }
 
-                val hasData = available && isPlaying && spectrum.isNotEmpty()
+                val hasData = available && isPlaying && latestSpectrum.isNotEmpty()
 
                 for (i in 0 until barCount) {
                     val rawTarget = if (hasData) {
-                        val specIndex = ((i.toFloat() / barCount) * spectrum.size).toInt().coerceIn(0, spectrum.lastIndex)
-                        spectrum[specIndex].coerceIn(0f, 1f)
+                        val specIndex = ((i.toFloat() / barCount) * latestSpectrum.size).toInt().coerceIn(0, latestSpectrum.lastIndex)
+                        latestSpectrum[specIndex].coerceIn(0f, 1f)
                     } else if (isPlaying) {
                         (0.04f + 0.03f * sin(idlePhase + i * 0.4f)).coerceIn(0f, 0.12f)
                     } else {
@@ -134,10 +190,12 @@ fun UltraMp3Visualizer(
                     }
 
                     val current = smoothedLevels[i]
+                    val riseSpeed = if (style == UltraMp3Style.BAR) 72f else 50f
+                    val fallSpeed = if (style == UltraMp3Style.BAR) 24f else 16f
                     val updated = if (rawTarget >= current) {
-                        current + (rawTarget - current) * (dt * 50f).coerceAtMost(1f)
+                        current + (rawTarget - current) * (dt * riseSpeed).coerceAtMost(1f)
                     } else {
-                        current - (current - rawTarget) * (dt * 16f).coerceAtMost(1f)
+                        current - (current - rawTarget) * (dt * fallSpeed).coerceAtMost(1f)
                     }
                     smoothedLevels[i] = updated.coerceIn(0f, 1f)
 
@@ -148,7 +206,8 @@ fun UltraMp3Visualizer(
                         peakVelocities[i] = 0f
                     } else {
                         val timeSincePeak = nowMs - peakHoldTimes[i]
-                        if (timeSincePeak > 120L) {
+                        val peakHoldMs = if (style == UltraMp3Style.BAR) 70L else 120L
+                        if (timeSincePeak > peakHoldMs) {
                             peakVelocities[i] += 2.5f * dt
                             val newPeak = peak - peakVelocities[i] * dt
                             peakLevels[i] = max(updated, newPeak).coerceIn(0f, 1f)
@@ -192,7 +251,7 @@ fun UltraMp3Visualizer(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 when (style) {
                     UltraMp3Style.BAR -> {
@@ -204,15 +263,27 @@ fun UltraMp3Visualizer(
                             litMid = litMidColor,
                             litPeak = litPeakColor,
                             unlit = unlitSegmentColor,
-                            peakCap = peakCapColor
+                            peakCap = peakCapColor,
+                            idlePhase = idlePhase,
+                            isPlaying = isPlaying
                         )
                     }
-                    UltraMp3Style.WAVE -> {
+                    UltraMp3Style.WAVE,
+                    UltraMp3Style.WAVE_STACK,
+                    UltraMp3Style.WAVE_MIRROR,
+                    UltraMp3Style.WAVE_RIBBON,
+                    UltraMp3Style.WAVE_LINE,
+                    UltraMp3Style.WAVE_DOTTED,
+                    UltraMp3Style.WAVE_PARTICLE,
+                    UltraMp3Style.WAVE_FILL -> {
                         drawOscilloscope(
                             waveform = waveform,
                             isPlaying = isPlaying,
                             idlePhase = idlePhase,
+                            style = style,
                             waveColor = waveColor,
+                            waveMidColor = litMidColor,
+                            wavePeakColor = litPeakColor,
                             waveGlowColor = waveGlowColor,
                             gridColor = gridColor
                         )
@@ -220,6 +291,8 @@ fun UltraMp3Visualizer(
                     UltraMp3Style.VU -> {
                         drawStereoVuMeter(
                             levels = smoothedLevels,
+                            waveform = waveform,
+                            textMeasurer = textMeasurer,
                             litBase = litBaseColor,
                             litMid = litMidColor,
                             litPeak = litPeakColor,
@@ -243,16 +316,18 @@ private fun DrawScope.drawSegmentedSpectrum(
     litMid: Color,
     litPeak: Color,
     unlit: Color,
-    peakCap: Color
+    peakCap: Color,
+    idlePhase: Float,
+    isPlaying: Boolean
 ) {
     val barCount = levels.size
     val totalWidth = size.width
     val totalHeight = size.height
 
-    val columnGap = totalWidth * 0.018f
+    val columnGap = (totalWidth / barCount) * 0.18f
     val barWidth = (totalWidth - (barCount - 1) * columnGap) / barCount
 
-    val segmentGap = 1.8f
+    val segmentGap = 0.7f
     val segmentHeight = (totalHeight - (segmentCount - 1) * segmentGap) / segmentCount
 
     for (barIdx in 0 until barCount) {
@@ -268,20 +343,33 @@ private fun DrawScope.drawSegmentedSpectrum(
             val isLit = segIdx < litCount
             val isPeak = segIdx == peakSegment && peak > 0.05f
 
+            val gradientLevel = 1f - segIdx.toFloat() / (segmentCount - 1)
             val color = when {
                 isPeak -> peakCap
-                isLit && segIdx >= (segmentCount * 0.82f) -> litPeak
-                isLit && segIdx >= (segmentCount * 0.58f) -> litMid
-                isLit -> litBase
-                else -> unlit
+                isLit -> smoothVuGradient(gradientLevel)
+                else -> unlit.copy(alpha = 0.36f)
             }
 
             drawRoundRect(
                 color = color,
                 topLeft = Offset(barLeft, segTop),
                 size = Size(barWidth, segmentHeight),
-                cornerRadius = CornerRadius(1.2f, 1.2f)
+                cornerRadius = CornerRadius(0.35f, 0.35f)
             )
+        }
+
+        if (isPlaying && peak > 0.18f) {
+            val peakY = totalHeight - peakSegment * (segmentHeight + segmentGap)
+            val particleRadius = (barWidth * 0.16f).coerceIn(1f, 2.2f)
+            for (particle in 0 until 3) {
+                val fall = ((idlePhase * 38f + barIdx * 7f + particle * 9f) % 18f)
+                val side = sin(idlePhase * 1.7f + barIdx * 0.5f + particle).coerceIn(-1f, 1f)
+                drawCircle(
+                    color = peakCap.copy(alpha = (0.35f - particle * 0.08f).coerceAtLeast(0.12f)),
+                    radius = particleRadius,
+                    center = Offset(barLeft + barWidth / 2f + side * barWidth * 0.35f, peakY - 4f - fall)
+                )
+            }
         }
     }
 }
@@ -290,7 +378,10 @@ private fun DrawScope.drawOscilloscope(
     waveform: List<Float>,
     isPlaying: Boolean,
     idlePhase: Float,
+    style: UltraMp3Style,
     waveColor: Color,
+    waveMidColor: Color,
+    wavePeakColor: Color,
     waveGlowColor: Color,
     gridColor: Color
 ) {
@@ -327,37 +418,102 @@ private fun DrawScope.drawOscilloscope(
         strokeWidth = 1.5f
     )
 
-    val path = Path()
     val pointCount = if (waveform.isNotEmpty()) waveform.size else 64
+    val points = mutableListOf<Offset>()
 
     for (i in 0 until pointCount) {
-        val x = (i.toFloat() / (pointCount - 1)) * w
+        val x = (i.toFloat() / (pointCount - 1).coerceAtLeast(1)) * w
         val amplitude = if (waveform.isNotEmpty()) {
             waveform[i].coerceIn(-1f, 1f)
         } else if (isPlaying) {
-            (sin(i * 0.2f + idlePhase) * 0.22f + cos(i * 0.08f - idlePhase * 1.5f) * 0.12f)
+            sin(i * 0.2f + idlePhase) * 0.22f + cos(i * 0.08f - idlePhase * 1.5f) * 0.12f
         } else {
             0f
         }
-        val y = centerY - amplitude * (h * 0.42f)
-
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        points += Offset(x, centerY - amplitude * h * 0.42f)
     }
 
-    drawPath(
-        path = path,
-        color = waveGlowColor,
-        style = Stroke(width = 5.5f, cap = StrokeCap.Round)
-    )
-    drawPath(
-        path = path,
-        color = waveColor,
-        style = Stroke(width = 2.2f, cap = StrokeCap.Round)
-    )
+    fun makePath(offsetY: Float = 0f, mirror: Boolean = false): Path {
+        val result = Path()
+        points.forEachIndexed { i, point ->
+            val y = if (mirror) centerY + (centerY - point.y) + offsetY else point.y + offsetY
+            if (i == 0) result.moveTo(point.x, y) else result.lineTo(point.x, y)
+        }
+        return result
+    }
+
+    val mainPath = makePath()
+    when (style) {
+        UltraMp3Style.WAVE, UltraMp3Style.WAVE_LINE -> {
+            val glowWidth = if (style == UltraMp3Style.WAVE_LINE) 2f else 5.5f
+            val lineWidth = if (style == UltraMp3Style.WAVE_LINE) 1.2f else 2.2f
+            val waveGradient = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFF4D67), Color(0xFFFFE66D), Color(0xFF32E69A), Color(0xFF35C9FF)),
+                startY = 0f,
+                endY = h
+            )
+            drawPath(mainPath, waveGlowColor, style = Stroke(width = glowWidth, cap = StrokeCap.Round))
+            drawPath(mainPath, waveGradient, style = Stroke(width = lineWidth, cap = StrokeCap.Round))
+        }
+        UltraMp3Style.WAVE_STACK -> {
+            listOf(-h * 0.12f, 0f, h * 0.12f).forEachIndexed { index, offset ->
+                val path = makePath(offset)
+                val stackColor = smoothVuGradient(index / 2f)
+                drawPath(path, stackColor.copy(alpha = 0.55f + index * 0.12f), style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+            }
+        }
+        UltraMp3Style.WAVE_MIRROR -> {
+            val mirrorPath = makePath(mirror = true)
+            val mirrorGradient = Brush.verticalGradient(
+                colors = listOf(Color(0xFF35C9FF), Color(0xFF32E69A), Color(0xFFFFE66D), Color(0xFFFF4D67)),
+                startY = 0f,
+                endY = h
+            )
+            drawPath(mainPath, waveGlowColor, style = Stroke(width = 4f, cap = StrokeCap.Round))
+            drawPath(mirrorPath, mirrorGradient, style = Stroke(width = 2.2f, cap = StrokeCap.Round))
+        }
+        UltraMp3Style.WAVE_RIBBON -> {
+            for (layer in 0 until 5) {
+                val ribbonPath = makePath((layer - 2) * h * 0.055f)
+                val ribbonColor = smoothVuGradient(layer / 4f)
+                drawPath(ribbonPath, ribbonColor.copy(alpha = 0.35f + layer * 0.11f), style = Stroke(width = 3.5f, cap = StrokeCap.Round))
+            }
+        }
+        UltraMp3Style.WAVE_DOTTED -> points.forEachIndexed { index, point ->
+            if (index % 2 == 0) {
+                val dotColor = smoothVuGradient(index.toFloat() / pointCount.coerceAtLeast(1))
+                drawCircle(dotColor, 2.2f, point)
+            }
+        }
+        UltraMp3Style.WAVE_PARTICLE -> points.forEachIndexed { index, point ->
+            val amplitude = (centerY - point.y).coerceIn(-h * 0.42f, h * 0.42f)
+            val radius = (2f + (kotlin.math.abs(amplitude) / h) * 9f).coerceAtMost(7f)
+            val amplitudeLevel = ((centerY - point.y) / h + 0.5f).coerceIn(0f, 1f)
+            val particleColor = smoothVuGradient(amplitudeLevel)
+            drawCircle(particleColor.copy(alpha = 0.72f), radius, point)
+        }
+        UltraMp3Style.WAVE_FILL -> {
+            val fillPath = Path()
+            fillPath.addPath(mainPath)
+            fillPath.lineTo(w, h)
+            fillPath.lineTo(0f, h)
+            fillPath.close()
+            val fillGradient = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFF4D67).copy(alpha = 0.58f), Color(0xFFFFE66D).copy(alpha = 0.58f), Color(0xFF32E69A).copy(alpha = 0.58f), Color(0xFF35C9FF).copy(alpha = 0.58f)),
+                startY = 0f,
+                endY = h
+            )
+            drawPath(fillPath, fillGradient)
+            drawPath(mainPath, Brush.verticalGradient(listOf(Color(0xFFFF4D67), Color(0xFFFFE66D), Color(0xFF32E69A), Color(0xFF35C9FF))), style = Stroke(width = 2.2f, cap = StrokeCap.Round))
+        }
+        UltraMp3Style.BAR, UltraMp3Style.VU -> Unit
+    }
 }
 
 private fun DrawScope.drawStereoVuMeter(
     levels: FloatArray,
+    waveform: List<Float>,
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
     litBase: Color,
     litMid: Color,
     litPeak: Color,
@@ -365,57 +521,91 @@ private fun DrawScope.drawStereoVuMeter(
 ) {
     val w = size.width
     val h = size.height
-
     val midIndex = levels.size / 2
     var leftEnergy = 0f
-    for (i in 0 until midIndex) leftEnergy += levels[i]
-    leftEnergy = (leftEnergy / max(1, midIndex)).coerceIn(0f, 1f)
-
     var rightEnergy = 0f
-    for (i in midIndex until levels.size) rightEnergy += levels[i]
-    rightEnergy = (rightEnergy / max(1, levels.size - midIndex)).coerceIn(0f, 1f)
 
-    val channelHeight = h * 0.32f
-    val gap = h * 0.16f
-    val segmentCount = 20
-    val segGap = 2f
+    if (waveform.isNotEmpty()) {
+        val split = waveform.size / 2
+        leftEnergy = waveform.take(split).fold(0f) { sum, sample -> sum + sample * sample }
+            .let { rms -> sqrt(rms / max(1, split).toFloat()) * 3.2f }
+        rightEnergy = waveform.drop(split).fold(0f) { sum, sample -> sum + sample * sample }
+            .let { rms -> sqrt(rms / max(1, waveform.size - split).toFloat()) * 3.2f }
+    } else {
+        for (i in 0 until midIndex) leftEnergy += levels[i]
+        leftEnergy /= max(1, midIndex)
+        for (i in midIndex until levels.size) rightEnergy += levels[i]
+        rightEnergy /= max(1, levels.size - midIndex)
+    }
 
-    val startX = w * 0.10f
-    val meterWidth = w * 0.88f
-    val segWidth = (meterWidth - (segmentCount - 1) * segGap) / segmentCount
+    leftEnergy = leftEnergy.coerceIn(0f, 1f)
+    rightEnergy = rightEnergy.coerceIn(0f, 1f)
+
+    val segmentCount = 34
+    val segmentGap = 0.65f
+    val channelWidth = w * 0.17f
+    val channelGap = w * 0.075f
+    val groupWidth = channelWidth * 2f + channelGap
+    val groupLeft = (w - groupWidth) / 2f
+    val labelArea = h * 0.12f
+    val meterTop = labelArea
+    val meterHeight = h - labelArea * 1.45f
+    val segmentHeight = (meterHeight - (segmentCount - 1) * segmentGap) / segmentCount
+
+    fun vuGradient(level: Float): Color {
+        val stops = listOf(
+            0f to Color(0xFF35C9FF),
+            0.30f to Color(0xFF32E69A),
+            0.58f to Color(0xFFFFE66D),
+            0.78f to Color(0xFFFFA447),
+            1f to Color(0xFFFF4D67)
+        )
+        val rightIndex = stops.indexOfFirst { it.first >= level }.let { if (it <= 0) 1 else it }
+        val left = stops[(rightIndex - 1).coerceAtLeast(0)]
+        val right = stops[rightIndex.coerceAtMost(stops.lastIndex)]
+        val fraction = if (right.first == left.first) 1f else ((level - left.first) / (right.first - left.first)).coerceIn(0f, 1f)
+        return Color(
+            red = left.second.red + (right.second.red - left.second.red) * fraction,
+            green = left.second.green + (right.second.green - left.second.green) * fraction,
+            blue = left.second.blue + (right.second.blue - left.second.blue) * fraction,
+            alpha = 1f
+        )
+    }
 
     val channels = listOf("L" to leftEnergy, "R" to rightEnergy)
+    channels.forEachIndexed { channelIndex, (label, energy) ->
+        val left = groupLeft + channelIndex * (channelWidth + channelGap)
+        val litSegments = (energy * segmentCount).toInt().coerceIn(0, segmentCount)
 
-    channels.forEachIndexed { chIdx, (_, energy) ->
-        val topY = if (chIdx == 0) (h * 0.18f) else (h * 0.18f + channelHeight + gap)
-        val litSegs = (energy * segmentCount).toInt().coerceIn(0, segmentCount)
-
-        for (s in 0 until segmentCount) {
-            val segLeft = startX + s * (segWidth + segGap)
-            val isLit = s < litSegs
-
-            val color = when {
-                isLit && s >= (segmentCount - 2) -> litPeak
-                isLit && s >= (segmentCount * 0.65f) -> litMid
-                isLit -> litBase
-                else -> unlit
-            }
+        for (segment in 0 until segmentCount) {
+            val bottomToTop = segmentCount - 1 - segment
+            val isLit = bottomToTop < litSegments
+            val gradientLevel = 1f - segment.toFloat() / (segmentCount - 1)
+            val color = if (isLit) vuGradient(gradientLevel) else unlit.copy(alpha = 0.28f)
 
             drawRoundRect(
                 color = color,
-                topLeft = Offset(segLeft, topY),
-                size = Size(segWidth, channelHeight),
-                cornerRadius = CornerRadius(1.5f, 1.5f)
+                topLeft = Offset(left, meterTop + segment * (segmentHeight + segmentGap)),
+                size = Size(channelWidth, segmentHeight),
+                cornerRadius = CornerRadius(0.8f, 0.8f)
             )
         }
 
-        val clipLedRadius = channelHeight * 0.28f
-        val clipLedColor = if (energy > 0.90f) litPeak else unlit
-        drawCircle(
-            color = clipLedColor,
-            radius = clipLedRadius,
-            center = Offset(w - clipLedRadius - 2f, topY + channelHeight / 2f)
+        val labelWidth = textMeasurer.measure(label, style = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)).size.width
+        drawText(
+            textMeasurer = textMeasurer,
+            text = label,
+            topLeft = Offset(left + channelWidth / 2f - labelWidth / 2f, h - h * 0.105f),
+            style = TextStyle(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                color = if (energy > 0.90f) litPeak else litBase
+            )
         )
+
+        val clipColor = if (energy > 0.90f) litPeak else unlit
+        drawCircle(clipColor, channelWidth * 0.09f, Offset(left + channelWidth / 2f, meterTop - h * 0.035f))
     }
 }
 

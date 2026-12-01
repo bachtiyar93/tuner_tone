@@ -56,7 +56,14 @@
     <string name="player_mode_swipe">Card Cover</string>
     <string name="player_mode_spectrum">Spectrum</string>
     <string name="player_mode_bar">LED Bar</string>
-    <string name="player_mode_wave">Wave</string>
+    <string name="player_mode_wave">Wave Classic</string>
+    <string name="player_mode_wave_stack">Wave Stack</string>
+    <string name="player_mode_wave_mirror">Wave Mirror</string>
+    <string name="player_mode_wave_ribbon">Wave Ribbon</string>
+    <string name="player_mode_wave_line">Wave Line</string>
+    <string name="player_mode_wave_dotted">Wave Dotted</string>
+    <string name="player_mode_wave_particle">Wave Particle</string>
+    <string name="player_mode_wave_fill">Wave Fill</string>
     <string name="player_mode_vu">VU Meter</string>
     <string name="audio_settings">Audio &amp; EQ</string>
     <string name="equalizer">Equalizer</string>

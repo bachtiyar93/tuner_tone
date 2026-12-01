@@ -763,26 +763,14 @@ private fun TrackRow(
 @Composable
 private fun PlayerModeSelector(mode: PlayerMode, onSelect: (PlayerMode) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val label = when (mode) {
-        PlayerMode.TURNTABLE -> R.string.player_mode_turntable
-        PlayerMode.CARD -> R.string.player_mode_card
-        PlayerMode.WAVE -> R.string.player_mode_wave
-        PlayerMode.VU -> R.string.player_mode_vu
-        PlayerMode.BAR -> R.string.player_mode_bar
-    }
+    val label = mode.labelRes()
     Box {
         TextButton(onClick = { expanded = true }) {
             Text(stringResource(R.string.player_mode_selected, stringResource(label)), style = MaterialTheme.typography.labelSmall)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PlayerMode.entries.forEach { option ->
-                val optionLabel = when (option) {
-                    PlayerMode.TURNTABLE -> R.string.player_mode_turntable
-                    PlayerMode.CARD -> R.string.player_mode_card
-                    PlayerMode.WAVE -> R.string.player_mode_wave
-                    PlayerMode.VU -> R.string.player_mode_vu
-                    PlayerMode.BAR -> R.string.player_mode_bar
-                }
+                val optionLabel = option.labelRes()
                 DropdownMenuItem(text = { Text(stringResource(optionLabel)) }, onClick = {
                     onSelect(option)
                     expanded = false
@@ -802,20 +790,44 @@ fun ProfileAvatar(photoUri: String?, modifier: Modifier = Modifier) {
     )
 }
 
-private fun PlayerMode.next(): PlayerMode = when (this) {
-    PlayerMode.TURNTABLE -> PlayerMode.CARD
-    PlayerMode.CARD -> PlayerMode.WAVE
-    PlayerMode.WAVE -> PlayerMode.VU
-    PlayerMode.VU -> PlayerMode.BAR
-    PlayerMode.BAR -> PlayerMode.TURNTABLE
+private fun PlayerMode.next(): PlayerMode {
+    val modes = PlayerMode.entries
+    return modes[(modes.indexOf(this) + 1) % modes.size]
 }
 
-private fun PlayerMode.previous(): PlayerMode = when (this) {
-    PlayerMode.TURNTABLE -> PlayerMode.BAR
-    PlayerMode.CARD -> PlayerMode.TURNTABLE
-    PlayerMode.WAVE -> PlayerMode.CARD
-    PlayerMode.VU -> PlayerMode.WAVE
-    PlayerMode.BAR -> PlayerMode.VU
+private fun PlayerMode.previous(): PlayerMode {
+    val modes = PlayerMode.entries
+    val index = (modes.indexOf(this) - 1).let { if (it < 0) modes.lastIndex else it }
+    return modes[index]
+}
+
+private fun PlayerMode.labelRes(): Int = when (this) {
+    PlayerMode.TURNTABLE -> R.string.player_mode_turntable
+    PlayerMode.CARD -> R.string.player_mode_card
+    PlayerMode.WAVE -> R.string.player_mode_wave
+    PlayerMode.WAVE_STACK -> R.string.player_mode_wave_stack
+    PlayerMode.WAVE_MIRROR -> R.string.player_mode_wave_mirror
+    PlayerMode.WAVE_RIBBON -> R.string.player_mode_wave_ribbon
+    PlayerMode.WAVE_LINE -> R.string.player_mode_wave_line
+    PlayerMode.WAVE_DOTTED -> R.string.player_mode_wave_dotted
+    PlayerMode.WAVE_PARTICLE -> R.string.player_mode_wave_particle
+    PlayerMode.WAVE_FILL -> R.string.player_mode_wave_fill
+    PlayerMode.VU -> R.string.player_mode_vu
+    PlayerMode.BAR -> R.string.player_mode_bar
+}
+
+private fun PlayerMode.toUltraMp3Style(): UltraMp3Style = when (this) {
+    PlayerMode.WAVE -> UltraMp3Style.WAVE
+    PlayerMode.WAVE_STACK -> UltraMp3Style.WAVE_STACK
+    PlayerMode.WAVE_MIRROR -> UltraMp3Style.WAVE_MIRROR
+    PlayerMode.WAVE_RIBBON -> UltraMp3Style.WAVE_RIBBON
+    PlayerMode.WAVE_LINE -> UltraMp3Style.WAVE_LINE
+    PlayerMode.WAVE_DOTTED -> UltraMp3Style.WAVE_DOTTED
+    PlayerMode.WAVE_PARTICLE -> UltraMp3Style.WAVE_PARTICLE
+    PlayerMode.WAVE_FILL -> UltraMp3Style.WAVE_FILL
+    PlayerMode.VU -> UltraMp3Style.VU
+    PlayerMode.BAR -> UltraMp3Style.BAR
+    PlayerMode.TURNTABLE, PlayerMode.CARD -> UltraMp3Style.BAR
 }
 
 private enum class SearchField { ALL, TITLE, ARTIST, ALBUM, GENRE }
@@ -1152,13 +1164,20 @@ private fun FullPlayer(
                         Modifier.fillMaxSize(),
                         currentTrack?.title?.take(1)?.uppercase() ?: "♫"
                     )
-                    PlayerMode.WAVE -> SpectrumVisualizer(
+                    PlayerMode.WAVE,
+                    PlayerMode.WAVE_STACK,
+                    PlayerMode.WAVE_MIRROR,
+                    PlayerMode.WAVE_RIBBON,
+                    PlayerMode.WAVE_LINE,
+                    PlayerMode.WAVE_DOTTED,
+                    PlayerMode.WAVE_PARTICLE,
+                    PlayerMode.WAVE_FILL -> SpectrumVisualizer(
                         spectrum = state.audioEffects.spectrum,
                         waveform = state.audioEffects.waveform,
                         available = state.audioEffects.visualizerAvailable,
                         isPlaying = state.isPlaying,
                         audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
-                        style = UltraMp3Style.WAVE,
+                        style = state.playerMode.toUltraMp3Style(),
                         modifier = Modifier.fillMaxSize()
                     )
                     PlayerMode.VU -> SpectrumVisualizer(
@@ -1321,14 +1340,21 @@ private fun NowPlayingPanel(
                     PlaybackControls(state, viewModel)
                     PlaybackOptions(state, viewModel)
                 }
-                PlayerMode.WAVE -> {
+                PlayerMode.WAVE,
+                PlayerMode.WAVE_STACK,
+                PlayerMode.WAVE_MIRROR,
+                PlayerMode.WAVE_RIBBON,
+                PlayerMode.WAVE_LINE,
+                PlayerMode.WAVE_DOTTED,
+                PlayerMode.WAVE_PARTICLE,
+                PlayerMode.WAVE_FILL -> {
                     SpectrumVisualizer(
                         spectrum = state.audioEffects.spectrum,
                         waveform = state.audioEffects.waveform,
                         available = state.audioEffects.visualizerAvailable,
                         isPlaying = state.isPlaying,
                         audioFormatLabel = state.audioEffects.sourceSampleRateHz?.let { "${it / 1000}kHz" },
-                        style = UltraMp3Style.WAVE,
+                        style = state.playerMode.toUltraMp3Style(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(130.dp)

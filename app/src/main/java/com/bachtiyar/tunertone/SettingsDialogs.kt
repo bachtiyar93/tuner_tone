@@ -351,6 +351,13 @@ fun ProfileDialog(
                                 PlayerMode.TURNTABLE -> R.string.player_mode_turntable
                                 PlayerMode.CARD -> R.string.player_mode_card
                                 PlayerMode.WAVE -> R.string.player_mode_wave
+                                PlayerMode.WAVE_STACK -> R.string.player_mode_wave_stack
+                                PlayerMode.WAVE_MIRROR -> R.string.player_mode_wave_mirror
+                                PlayerMode.WAVE_RIBBON -> R.string.player_mode_wave_ribbon
+                                PlayerMode.WAVE_LINE -> R.string.player_mode_wave_line
+                                PlayerMode.WAVE_DOTTED -> R.string.player_mode_wave_dotted
+                                PlayerMode.WAVE_PARTICLE -> R.string.player_mode_wave_particle
+                                PlayerMode.WAVE_FILL -> R.string.player_mode_wave_fill
                                 PlayerMode.VU -> R.string.player_mode_vu
                                 PlayerMode.BAR -> R.string.player_mode_bar
                             }
