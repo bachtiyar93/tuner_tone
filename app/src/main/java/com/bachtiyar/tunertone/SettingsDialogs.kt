@@ -189,6 +189,7 @@ fun ProfileDialog(
             )
         }
         Surface(
+            onClick = onEditProfile,
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp)
