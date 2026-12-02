@@ -144,6 +144,7 @@ fun MusicScreen(
     val back = {
         page = when (page) {
             "advanced" -> "audio"
+            "edit_profile" -> "profile"
             "audio", "theme", "settings" -> "profile"
             "player" -> playerOrigin
             else -> "library"
@@ -316,6 +317,15 @@ fun MusicScreen(
                 onImportTheme = viewModel::importThemeCustomization,
                 onBack = back
             )
+        } else if (page == "edit_profile") {
+            ProfileEditPage(
+                photoUri = photoUri,
+                onPhotoChanged = {
+                    photoUri = it
+                    profilePreferences.edit().putString("photo_uri", it).apply()
+                },
+                onBack = back
+            )
         } else Scaffold(
             modifier = Modifier.fillMaxSize().background(tunerBackground()),
             containerColor = Color.Transparent,
@@ -344,6 +354,7 @@ fun MusicScreen(
                     ProfileDialog(
                         currentTrack = state.tracks.firstOrNull { it.id == state.currentTrackId },
                         isPlaying = state.isPlaying,
+                        onEditProfile = { page = "edit_profile" },
                         onAudio = { page = "audio" },
                         onTheme = { page = "theme" },
                         playerSwipeEnabled = state.playerSwipeEnabled,
@@ -356,11 +367,7 @@ fun MusicScreen(
                         onThemeCustomization = viewModel::setThemeCustomization,
                         onExportTheme = viewModel::exportThemeCustomization,
                         onImportTheme = viewModel::importThemeCustomization,
-                        photoUri = photoUri,
-                        onPhotoChanged = {
-                            photoUri = it
-                            profilePreferences.edit().putString("photo_uri", it).apply()
-                        }
+                        photoUri = photoUri
                     )
                 }
             } else if (page == "friends") {

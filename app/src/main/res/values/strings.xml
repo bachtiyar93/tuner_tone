@@ -213,6 +213,7 @@
     <string name="profile_name">Nama profil</string>
     <string name="profile_status">Status Anda</string>
     <string name="profile_edit_card">Edit profil</string>
+    <string name="profile_edit_subtitle">Nama, status, dan foto profil</string>
     <string name="profile_privacy_settings">Pengaturan privasi</string>
     <string name="profile_private_mode">Mode profil privat</string>
     <string name="profile_hide_listening">Sembunyikan aktivitas mendengarkan</string>

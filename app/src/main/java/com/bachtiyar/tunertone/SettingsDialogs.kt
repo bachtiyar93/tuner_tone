@@ -121,7 +121,8 @@ private fun SettingsDestination(symbol: String, title: String, subtitle: String,
 @Composable
 fun ProfileDialog(
     currentTrack: AudioTrack?, isPlaying: Boolean,
-    photoUri: String?, onPhotoChanged: (String) -> Unit,
+    photoUri: String?,
+    onEditProfile: () -> Unit = {},
     onAudio: () -> Unit = {},
     onTheme: () -> Unit = {},
     playerSwipeEnabled: Boolean = true,
@@ -139,11 +140,10 @@ fun ProfileDialog(
     val preferences = remember(context) {
         context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
     }
-    var name by remember { mutableStateOf(preferences.getString("name", "").orEmpty()) }
-    var status by remember { mutableStateOf(preferences.getString("status", "").orEmpty()) }
+    val name = preferences.getString("name", "").orEmpty()
+    val status = preferences.getString("status", "").orEmpty()
     var isPrivate by remember { mutableStateOf(preferences.getBoolean("privacy_private_profile", false)) }
     var hideListening by remember { mutableStateOf(preferences.getBoolean("privacy_hide_listening", false)) }
-    var photoError by remember { mutableStateOf(false) }
     val writeThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
@@ -175,18 +175,6 @@ fun ProfileDialog(
             Toast.makeText(context, context.getString(R.string.theme_import_failed), Toast.LENGTH_LONG).show()
         }
     }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                onPhotoChanged(uri.toString())
-                photoError = false
-            } catch (_: SecurityException) {
-                photoError = true
-            }
-        }
-    }
-
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -226,7 +214,6 @@ fun ProfileDialog(
                 }
             }
         }
-        if (photoError) Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
         Surface(
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
             shape = MaterialTheme.shapes.large,
@@ -246,39 +233,12 @@ fun ProfileDialog(
                 )
             }
         }
-        Surface(
-            modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.profile_edit_card), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { photoPicker.launch(arrayOf("image/*")) }) {
-                        Text(stringResource(R.string.profile_choose_photo))
-                    }
-                }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it.take(40)
-                        preferences.edit().putString("name", name).apply()
-                    },
-                    label = { Text(stringResource(R.string.profile_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = status,
-                    onValueChange = {
-                        status = it.take(140)
-                        preferences.edit().putString("status", status).apply()
-                    },
-                    label = { Text(stringResource(R.string.profile_status)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
+        SettingsDestination(
+            symbol = "👤",
+            title = stringResource(R.string.profile_edit_card),
+            subtitle = stringResource(R.string.profile_edit_subtitle),
+            onClick = onEditProfile
+        )
         Surface(
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
             shape = MaterialTheme.shapes.large,
@@ -432,6 +392,76 @@ fun ProfileDialog(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+@Composable
+fun ProfileEditPage(
+    photoUri: String?,
+    onPhotoChanged: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
+    }
+    var name by remember { mutableStateOf(preferences.getString("name", "").orEmpty()) }
+    var status by remember { mutableStateOf(preferences.getString("status", "").orEmpty()) }
+    var photoError by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                onPhotoChanged(uri.toString())
+                photoError = false
+            } catch (_: SecurityException) {
+                photoError = true
+            }
+        }
+    }
+
+    SettingsPage(title = stringResource(R.string.profile_edit_card), onBack = onBack) {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProfileAvatar(photoUri, Modifier.size(64.dp))
+                        TextButton(onClick = { photoPicker.launch(arrayOf("image/*")) }) {
+                            Text(stringResource(R.string.profile_choose_photo))
+                        }
+                    }
+                    if (photoError) {
+                        Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it.take(40)
+                            preferences.edit().putString("name", name).apply()
+                        },
+                        label = { Text(stringResource(R.string.profile_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = status,
+                        onValueChange = {
+                            status = it.take(140)
+                            preferences.edit().putString("status", status).apply()
+                        },
+                        label = { Text(stringResource(R.string.profile_status)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
     }
 }
 
