@@ -213,6 +213,7 @@
     <string name="profile_name">Profile name</string>
     <string name="profile_status">Your status</string>
     <string name="profile_edit_card">Edit profile</string>
+    <string name="profile_edit_subtitle">Name, status, and profile photo</string>
     <string name="profile_privacy_settings">Privacy settings</string>
     <string name="profile_private_mode">Private profile mode</string>
     <string name="profile_hide_listening">Hide listening activity</string>
