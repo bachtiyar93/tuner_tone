@@ -283,4 +283,30 @@
     <string name="toast_playing_playlist">Memutar playlist: %1$s</string>
     <string name="toast_liked_added">Ditambahkan ke Lagu yang Disukai</string>
     <string name="toast_liked_removed">Dihapus dari Lagu yang Disukai</string>
+
+    <!-- Metadata Auto-Fix & Scanner -->
+    <string name="metadata_autofix_title">Pembersih &amp; Pemindai Metadata</string>
+    <string name="metadata_autofix_subtitle">Perbaiki judul, artis, dan album otomatis dari internet</string>
+    <string name="metadata_autofix_action">Pindai &amp; Perbaiki Metadata</string>
+    <string name="metadata_autofix_dialog_title">Pemindai &amp; Perbaikan Metadata</string>
+    <string name="metadata_autofix_scanning">Memindai pustaka (%1$d / %2$d)…</string>
+    <string name="metadata_autofix_scanning_current">Memproses: %1$s</string>
+    <string name="metadata_autofix_source_section">Sumber data</string>
+    <string name="metadata_autofix_options_section">Komponen yang diperbaiki</string>
+    <string name="metadata_autofix_include_online">Cari metadata lengkap dari internet (iTunes API)</string>
+    <string name="metadata_autofix_include_artwork">Perbaiki sampul album (proses terpisah, lebih berat)</string>
+    <string name="metadata_autofix_fix_title">Perbaiki judul</string>
+    <string name="metadata_autofix_fix_artist">Perbaiki artis</string>
+    <string name="metadata_autofix_fix_album">Perbaiki album</string>
+    <string name="metadata_autofix_fix_year">Perbaiki tahun</string>
+    <string name="metadata_autofix_fix_genre">Perbaiki genre</string>
+    <string name="metadata_autofix_fix_artwork">Perbaiki sampul album</string>
+    <string name="metadata_autofix_start_scan">Mulai Pemindaian</string>
+    <string name="metadata_autofix_no_changes">Semua lagu di pustaka sudah memiliki metadata yang lengkap dan bersih.</string>
+    <string name="metadata_autofix_found_changes">Ditemukan %1$d lagu yang membutuhkan perbaikan metadata.</string>
+    <string name="metadata_autofix_apply_button">Terapkan Perbaikan (%1$d Lagu)</string>
+    <string name="metadata_autofix_applying">Menerapkan perbaikan metadata (%1$d / %2$d)…</string>
+    <string name="metadata_autofix_success">Berhasil memperbarui metadata %1$d lagu.</string>
+    <string name="metadata_autofix_select_all">Pilih Semua</string>
+    <string name="metadata_autofix_deselect_all">Batal Pilih Semua</string>
 </resources>

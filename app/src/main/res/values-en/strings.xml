@@ -283,4 +283,30 @@
     <string name="toast_playing_playlist">Playing playlist: %1$s</string>
     <string name="toast_liked_added">Added to Liked Songs</string>
     <string name="toast_liked_removed">Removed from Liked Songs</string>
+
+    <!-- Metadata Auto-Fix & Scanner -->
+    <string name="metadata_autofix_title">Metadata Auto-Fix &amp; Scanner</string>
+    <string name="metadata_autofix_subtitle">Clean titles, artists, and albums automatically from internet</string>
+    <string name="metadata_autofix_action">Scan &amp; Fix Metadata</string>
+    <string name="metadata_autofix_dialog_title">Metadata Scanner &amp; Auto-Fix</string>
+    <string name="metadata_autofix_scanning">Scanning library (%1$d / %2$d)…</string>
+    <string name="metadata_autofix_scanning_current">Processing: %1$s</string>
+    <string name="metadata_autofix_source_section">Data source</string>
+    <string name="metadata_autofix_options_section">Fix options</string>
+    <string name="metadata_autofix_include_online">Fetch metadata from online (iTunes API)</string>
+    <string name="metadata_autofix_include_artwork">Fix album artwork (separate process, heavier)</string>
+    <string name="metadata_autofix_fix_title">Fix title</string>
+    <string name="metadata_autofix_fix_artist">Fix artist</string>
+    <string name="metadata_autofix_fix_album">Fix album</string>
+    <string name="metadata_autofix_fix_year">Fix year</string>
+    <string name="metadata_autofix_fix_genre">Fix genre</string>
+    <string name="metadata_autofix_fix_artwork">Fix album artwork</string>
+    <string name="metadata_autofix_start_scan">Start Scanning</string>
+    <string name="metadata_autofix_no_changes">All tracks in your library already have clean and complete metadata.</string>
+    <string name="metadata_autofix_found_changes">Found %1$d tracks needing metadata fixes.</string>
+    <string name="metadata_autofix_apply_button">Apply Fixes (%1$d Tracks)</string>
+    <string name="metadata_autofix_applying">Applying metadata fixes (%1$d / %2$d)…</string>
+    <string name="metadata_autofix_success">Successfully updated metadata for %1$d tracks.</string>
+    <string name="metadata_autofix_select_all">Select All</string>
+    <string name="metadata_autofix_deselect_all">Deselect All</string>
 </resources>

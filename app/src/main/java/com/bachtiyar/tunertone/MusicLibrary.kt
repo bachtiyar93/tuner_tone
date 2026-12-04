@@ -1,6 +1,7 @@
 package com.bachtiyar.tunertone
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -120,7 +121,15 @@ class MusicLibrary(private val context: Context) {
         return tracks
     }
 
-    fun updateMetadata(track: AudioTrack, title: String, artist: String, album: String, year: Int, artwork: Uri?) {
+    fun updateMetadata(
+        track: AudioTrack,
+        title: String,
+        artist: String,
+        album: String,
+        year: Int,
+        artwork: Uri?,
+        genre: String? = null
+    ) {
         val extension = track.path?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotBlank() }
             ?: when (track.mimeType) {
                 "audio/mpeg" -> "mp3"
@@ -146,6 +155,9 @@ class MusicLibrary(private val context: Context) {
             tag.setField(FieldKey.ARTIST, artist)
             tag.setField(FieldKey.ALBUM, album)
             if (year > 0) tag.setField(FieldKey.YEAR, year.toString()) else tag.deleteField(FieldKey.YEAR)
+            if (genre != null) {
+                if (genre.isBlank()) tag.deleteField(FieldKey.GENRE) else tag.setField(FieldKey.GENRE, genre)
+            }
             var imageData: ByteArray? = null
             if (artwork != null) {
                 val image = resolver.openInputStream(artwork)?.use { stream ->
@@ -183,6 +195,7 @@ class MusicLibrary(private val context: Context) {
                 savedTag.getFirst(FieldKey.ARTIST) != artist ||
                 savedTag.getFirst(FieldKey.ALBUM) != album ||
                 savedTag.getFirst(FieldKey.YEAR) != (if (year > 0) year.toString() else "") ||
+                (genre != null && savedTag.getFirst(FieldKey.GENRE) != genre) ||
                 (imageData != null && savedTag.firstArtwork?.binaryData?.contentEquals(imageData) != true)
             ) throw IOException("The audio tags could not be verified")
             retainBackup = true
@@ -190,6 +203,20 @@ class MusicLibrary(private val context: Context) {
                 resolver.openOutputStream(track.uri, "rwt")?.use { output ->
                     edited.inputStream().use { it.copyTo(output) }
                 } ?: throw IOException("Could not write audio file")
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.TITLE, title)
+                        put(MediaStore.Audio.Media.ARTIST, artist)
+                        put(MediaStore.Audio.Media.ALBUM, album)
+                        if (year > 0) put(MediaStore.Audio.Media.YEAR, year) else putNull(MediaStore.Audio.Media.YEAR)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && genre != null) {
+                            if (genre.isBlank()) putNull(MediaStore.Audio.AudioColumns.GENRE) else put(MediaStore.Audio.AudioColumns.GENRE, genre)
+                        }
+                    }
+                    resolver.update(track.uri, values, null, null)
+                }.onFailure { syncFailure ->
+                    Log.w("MusicLibrary", "Could not sync MediaStore metadata for ${track.uri}", syncFailure)
+                }
                 retainBackup = false
             } catch (writeFailure: Exception) {
                 try {

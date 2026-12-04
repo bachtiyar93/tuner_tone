@@ -152,7 +152,10 @@ fun MusicScreen(
     var menuTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var menuAction by remember { mutableStateOf<TrackAction?>(null) }
     var pendingEdit by remember { mutableStateOf<MetadataEdit?>(null) }
+    var pendingBatchApply by remember { mutableStateOf<List<MetadataFixProposal>>(emptyList()) }
     var savingMetadata by remember { mutableStateOf(false) }
+    var savingBatchMetadata by remember { mutableStateOf(false) }
+    var showMetadataAutoFixDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun showMetadataError(exception: Exception) {
         android.util.Log.e("MusicScreen", "Failed to write metadata", exception)
@@ -185,6 +188,28 @@ fun MusicScreen(
             }
         }
     }
+    fun performGrantedBatchApply(proposals: List<MetadataFixProposal>) {
+        if (savingBatchMetadata) return
+        savingBatchMetadata = true
+        scope.launch {
+            try {
+                val count = viewModel.applyBatchMetadataFixes(proposals)
+                if (count > 0) {
+                    Toast.makeText(context, context.getString(R.string.metadata_autofix_success, count), Toast.LENGTH_SHORT).show()
+                    showMetadataAutoFixDialog = false
+                } else {
+                    Toast.makeText(context, context.getString(R.string.metadata_failed), Toast.LENGTH_SHORT).show()
+                }
+            } catch (exception: kotlinx.coroutines.CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                showMetadataError(exception)
+            } finally {
+                savingBatchMetadata = false
+                pendingBatchApply = emptyList()
+            }
+        }
+    }
     val writeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -199,13 +224,32 @@ fun MusicScreen(
             }
         }
     }
+    val batchWriteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val proposals = pendingBatchApply
+        if (result.resultCode == Activity.RESULT_OK && proposals.isNotEmpty()) {
+            performGrantedBatchApply(proposals)
+        } else {
+            savingBatchMetadata = false
+            pendingBatchApply = emptyList()
+            Toast.makeText(context, context.getString(R.string.metadata_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
     val legacyWriteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val edit = pendingEdit
         pendingEdit = null
-        if (granted && edit != null) performGrantedEdit(edit) else {
+        val batch = pendingBatchApply
+        if (granted && edit != null) {
+            performGrantedEdit(edit)
+        } else if (granted && batch.isNotEmpty()) {
+            performGrantedBatchApply(batch)
+        } else {
             savingMetadata = false
+            savingBatchMetadata = false
+            pendingBatchApply = emptyList()
             Toast.makeText(context, context.getString(R.string.metadata_failed), Toast.LENGTH_SHORT).show()
         }
     }
@@ -282,6 +326,67 @@ fun MusicScreen(
             else -> dismiss()
         }
     }
+    if (showMetadataAutoFixDialog) {
+        TunerToneTheme(mode = state.themeMode, customization = state.themeCustomization) {
+            MetadataAutoFixDialog(
+                state = state,
+                onStartScan = { options ->
+                    viewModel.startBatchMetadataScan(options)
+                },
+                onToggleProposal = { index ->
+                    viewModel.toggleProposalSelection(index)
+                },
+                onSelectAll = { selectAll ->
+                    viewModel.selectAllProposals(selectAll)
+                },
+                onApplyFixes = {
+                    if (savingBatchMetadata || state.isApplyingMetadataFixes) return@MetadataAutoFixDialog
+                    val selected = state.metadataProposals.filter { it.isSelected && it.hasChanges }
+                    if (selected.isEmpty()) return@MetadataAutoFixDialog
+                    pendingBatchApply = selected
+                    if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P &&
+                        androidx.core.content.ContextCompat.checkSelfPermission(
+                            context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        legacyWriteLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        return@MetadataAutoFixDialog
+                    }
+                    scope.launch {
+                        try {
+                            val request = viewModel.createBatchMetadataWriteRequest(selected.map { it.track })
+                            if (request != null) {
+                                batchWriteLauncher.launch(IntentSenderRequest.Builder(request).build())
+                            } else {
+                                performGrantedBatchApply(selected)
+                            }
+                        } catch (exception: kotlinx.coroutines.CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            val recoverable = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                exception as? android.app.RecoverableSecurityException
+                            } else null
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && recoverable != null) {
+                                batchWriteLauncher.launch(
+                                    IntentSenderRequest.Builder(recoverable.userAction.actionIntent.intentSender).build()
+                                )
+                            } else {
+                                pendingBatchApply = emptyList()
+                                savingBatchMetadata = false
+                                showMetadataError(exception)
+                            }
+                        }
+                    }
+                },
+                onDismiss = {
+                    viewModel.clearMetadataProposals()
+                    pendingBatchApply = emptyList()
+                    savingBatchMetadata = false
+                    showMetadataAutoFixDialog = false
+                }
+            )
+        }
+    }
     BackHandler(enabled = page != "library") { back() }
     if (page == "advanced") {
         val activity = context as? Activity
@@ -345,6 +450,7 @@ fun MusicScreen(
                         currentTrack = state.tracks.firstOrNull { it.id == state.currentTrackId },
                         isPlaying = state.isPlaying,
                         onAudio = { page = "audio" },
+                        onMetadataAutoFix = { showMetadataAutoFixDialog = true },
                         onTheme = { page = "theme" },
                         playerSwipeEnabled = state.playerSwipeEnabled,
                         onPlayerSwipeEnabled = viewModel::setPlayerSwipeEnabled,

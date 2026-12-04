@@ -33,6 +33,15 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,11 +67,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import java.util.Locale
 import java.io.BufferedReader
@@ -123,6 +130,7 @@ fun ProfileDialog(
     currentTrack: AudioTrack?, isPlaying: Boolean,
     photoUri: String?, onPhotoChanged: (String) -> Unit,
     onAudio: () -> Unit = {},
+    onMetadataAutoFix: () -> Unit = {},
     onTheme: () -> Unit = {},
     playerSwipeEnabled: Boolean = true,
     onPlayerSwipeEnabled: (Boolean) -> Unit = {},
@@ -144,6 +152,7 @@ fun ProfileDialog(
     var isPrivate by remember { mutableStateOf(preferences.getBoolean("privacy_private_profile", false)) }
     var hideListening by remember { mutableStateOf(preferences.getBoolean("privacy_hide_listening", false)) }
     var photoError by remember { mutableStateOf(false) }
+    var showProfileEditor by remember { mutableStateOf(false) }
     val writeThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
@@ -187,6 +196,26 @@ fun ProfileDialog(
         }
     }
 
+    if (showProfileEditor) {
+        ProfileEditPage(
+            photoUri = photoUri,
+            name = name,
+            status = status,
+            photoError = photoError,
+            onPickPhoto = { photoPicker.launch(arrayOf("image/*")) },
+            onNameChange = {
+                name = it.take(40)
+                preferences.edit().putString("name", name).apply()
+            },
+            onStatusChange = {
+                status = it.take(140)
+                preferences.edit().putString("status", status).apply()
+            },
+            onBack = { showProfileEditor = false }
+        )
+        return
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -201,6 +230,7 @@ fun ProfileDialog(
             )
         }
         Surface(
+            onClick = { showProfileEditor = true },
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp)
@@ -226,6 +256,11 @@ fun ProfileDialog(
                 }
             }
         }
+        Text(
+            "Tap profil untuk edit nama, status, dan foto",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (photoError) Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
         Surface(
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
@@ -243,39 +278,6 @@ fun ProfileDialog(
                         stringResource(R.string.friend_not_listening)
                     },
                     style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.profile_edit_card), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { photoPicker.launch(arrayOf("image/*")) }) {
-                        Text(stringResource(R.string.profile_choose_photo))
-                    }
-                }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it.take(40)
-                        preferences.edit().putString("name", name).apply()
-                    },
-                    label = { Text(stringResource(R.string.profile_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = status,
-                    onValueChange = {
-                        status = it.take(140)
-                        preferences.edit().putString("status", status).apply()
-                    },
-                    label = { Text(stringResource(R.string.profile_status)) },
-                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -307,6 +309,12 @@ fun ProfileDialog(
             title = stringResource(R.string.profile_music_settings),
             subtitle = stringResource(R.string.profile_music_settings_subtitle),
             onClick = onAudio
+        )
+        SettingsDestination(
+            symbol = "✎",
+            title = stringResource(R.string.metadata_autofix_title),
+            subtitle = stringResource(R.string.metadata_autofix_subtitle),
+            onClick = onMetadataAutoFix
         )
         SettingsDestination(
             symbol = "✦",
@@ -432,6 +440,88 @@ fun ProfileDialog(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+@Composable
+private fun ProfileEditPage(
+    photoUri: String?,
+    name: String,
+    status: String,
+    photoError: Boolean,
+    onPickPhoto: () -> Unit,
+    onNameChange: (String) -> Unit,
+    onStatusChange: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    SettingsPage(title = stringResource(R.string.profile_edit_card), onBack = onBack) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProfileAvatar(photoUri, Modifier.size(64.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            name.ifBlank { stringResource(R.string.profile_name) },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            status.ifBlank { stringResource(R.string.friend_not_listening) },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
+                    }
+                }
+            }
+
+            if (photoError) {
+                Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.profile_edit_card), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = onPickPhoto) {
+                            Text(stringResource(R.string.profile_choose_photo))
+                        }
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = onNameChange,
+                        label = { Text(stringResource(R.string.profile_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = status,
+                        onValueChange = onStatusChange,
+                        label = { Text(stringResource(R.string.profile_status)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1691,6 +1781,467 @@ fun FriendsPage(currentTrack: AudioTrack?, isPlaying: Boolean, photoUri: String?
                         Text(friend.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(friend.listening, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MetadataAutoFixDialog(
+    state: MusicUiState,
+    onStartScan: (MetadataScanOptions) -> Unit,
+    onToggleProposal: (Int) -> Unit,
+    onSelectAll: (Boolean) -> Unit,
+    onApplyFixes: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var includeOnline by remember { mutableStateOf(true) }
+    var fixTitle by remember { mutableStateOf(true) }
+    var fixArtist by remember { mutableStateOf(true) }
+    var fixAlbum by remember { mutableStateOf(true) }
+    var fixYear by remember { mutableStateOf(true) }
+    var fixGenre by remember { mutableStateOf(true) }
+    var fixArtwork by remember { mutableStateOf(false) }
+    val selectedOptions = MetadataScanOptions(
+        includeOnline = includeOnline,
+        fixTitle = fixTitle,
+        fixArtist = fixArtist,
+        fixAlbum = includeOnline && fixAlbum,
+        fixYear = includeOnline && fixYear,
+        fixGenre = includeOnline && fixGenre,
+        fixArtwork = includeOnline && fixArtwork
+    )
+    val hasAnyFixEnabled = selectedOptions.hasAnyFixEnabled()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize(),
+            color = Color.Transparent
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tunerBackground())
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) { Text("‹", fontSize = 32.sp) }
+                    Text(
+                        stringResource(R.string.metadata_autofix_dialog_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+
+                when {
+                    state.isScanningMetadata -> {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .neumorphic(24.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(16.dp))
+                                Text(
+                                    stringResource(
+                                        R.string.metadata_autofix_scanning,
+                                        state.metadataScanProgress,
+                                        state.metadataScanTotal
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    stringResource(
+                                        R.string.metadata_autofix_scanning_current,
+                                        state.metadataScanCurrentTrack
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    state.isApplyingMetadataFixes -> {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .neumorphic(24.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(16.dp))
+                                Text(
+                                    stringResource(
+                                        R.string.metadata_autofix_applying,
+                                        state.metadataApplyProgress,
+                                        state.metadataApplyTotal
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    state.metadataProposals.isEmpty() -> {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .neumorphic(24.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    stringResource(R.string.metadata_autofix_subtitle),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    stringResource(R.string.metadata_autofix_source_section),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().neumorphic(18.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.metadata_autofix_include_online),
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Switch(
+                                            checked = includeOnline,
+                                            onCheckedChange = { includeOnline = it }
+                                        )
+                                    }
+                                }
+                                Text(
+                                    stringResource(R.string.metadata_autofix_options_section),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().neumorphic(18.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_fix_title),
+                                            checked = fixTitle,
+                                            onCheckedChange = { fixTitle = it }
+                                        )
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_fix_artist),
+                                            checked = fixArtist,
+                                            onCheckedChange = { fixArtist = it }
+                                        )
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_fix_album),
+                                            checked = fixAlbum,
+                                            enabled = includeOnline,
+                                            onCheckedChange = { fixAlbum = it }
+                                        )
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_fix_year),
+                                            checked = fixYear,
+                                            enabled = includeOnline,
+                                            onCheckedChange = { fixYear = it }
+                                        )
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_fix_genre),
+                                            checked = fixGenre,
+                                            enabled = includeOnline,
+                                            onCheckedChange = { fixGenre = it }
+                                        )
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_fix_artwork),
+                                            checked = fixArtwork,
+                                            enabled = includeOnline,
+                                            onCheckedChange = { fixArtwork = it }
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        onStartScan(selectedOptions)
+                                    },
+                                    enabled = hasAnyFixEnabled,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = MaterialTheme.shapes.medium
+                                ) {
+                                    Text(stringResource(R.string.metadata_autofix_start_scan))
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val proposalsWithChanges = state.metadataProposals.withIndex()
+                            .filter { it.value.hasChanges }
+                        val selectedCount = proposalsWithChanges.count { it.value.isSelected }
+                        val allSelected = selectedCount == proposalsWithChanges.size
+
+                        if (proposalsWithChanges.isEmpty()) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(24.dp),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        stringResource(R.string.metadata_autofix_no_changes),
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    Button(
+                                        onClick = {
+                                            onStartScan(selectedOptions)
+                                        },
+                                        enabled = hasAnyFixEnabled,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp),
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Text(stringResource(R.string.metadata_autofix_start_scan))
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphic(24.dp),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${proposalsWithChanges.size} metadata siap diperbarui",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        TextButton(onClick = { onSelectAll(!allSelected) }) {
+                                            Text(
+                                                if (allSelected) {
+                                                    stringResource(R.string.metadata_autofix_deselect_all)
+                                                } else {
+                                                    stringResource(R.string.metadata_autofix_select_all)
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 360.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        itemsIndexed(proposalsWithChanges) { _, indexedProposal ->
+                                            ProposalItemCard(
+                                                proposal = indexedProposal.value,
+                                                onToggle = { onToggleProposal(indexedProposal.index) }
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(12.dp))
+                                    Button(
+                                        onClick = onApplyFixes,
+                                        enabled = selectedCount > 0,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp),
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.metadata_autofix_apply_button,
+                                                selectedCount
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetadataOptionSwitchRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+@Composable
+private fun ProposalItemCard(
+    proposal: MetadataFixProposal,
+    onToggle: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().neumorphic(18.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        onClick = onToggle
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Checkbox(
+                checked = proposal.isSelected,
+                onCheckedChange = { onToggle() }
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    proposal.track.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                if (proposal.proposedTitle != proposal.track.title) {
+                    Text(
+                        "Judul: ${proposal.track.title} ➔ ${proposal.proposedTitle}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (proposal.proposedArtist != proposal.track.artist) {
+                    Text(
+                        "Artis: ${proposal.track.artist} ➔ ${proposal.proposedArtist}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                if (proposal.proposedAlbum != proposal.track.album) {
+                    Text(
+                        "Album: ${proposal.track.album} ➔ ${proposal.proposedAlbum}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (proposal.proposedYear > 0 && proposal.proposedYear != proposal.track.year) {
+                    Text(
+                        "Tahun: ${if (proposal.track.year > 0) proposal.track.year else "-"} ➔ ${proposal.proposedYear}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (proposal.proposedArtworkUri != null && proposal.track.artworkUri == null) {
+                    Text(
+                        if (!proposal.proposedArtworkLabel.isNullOrBlank()) {
+                            "★ Sampul disesuaikan: ${proposal.proposedArtworkLabel}"
+                        } else {
+                            "★ Sampul album baru ditemukan"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
                 }
             }
         }

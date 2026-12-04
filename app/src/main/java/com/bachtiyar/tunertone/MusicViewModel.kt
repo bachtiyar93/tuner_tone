@@ -66,11 +66,20 @@ data class MusicUiState(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val themeCustomization: ThemeCustomization = ThemeCustomization(),
     val advancedEq: AdvancedEqSettings = AdvancedEqSettings(false, List(10) { 0 }),
-    val audioEffects: AudioEffectsState = AudioEffectsState()
+    val audioEffects: AudioEffectsState = AudioEffectsState(),
+    val isScanningMetadata: Boolean = false,
+    val metadataScanProgress: Int = 0,
+    val metadataScanTotal: Int = 0,
+    val metadataScanCurrentTrack: String = "",
+    val metadataProposals: List<MetadataFixProposal> = emptyList(),
+    val isApplyingMetadataFixes: Boolean = false,
+    val metadataApplyProgress: Int = 0,
+    val metadataApplyTotal: Int = 0
 )
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val library = MusicLibrary(application)
+    private val metadataScanner = MetadataScanner(application)
     private val preferences =
         application.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val mutableState = kotlinx.coroutines.flow.MutableStateFlow(MusicUiState())
@@ -477,9 +486,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun updateMetadata(track: AudioTrack, title: String, artist: String, album: String, year: Int, artwork: android.net.Uri?) {
+    suspend fun updateMetadata(
+        track: AudioTrack,
+        title: String,
+        artist: String,
+        album: String,
+        year: Int,
+        artwork: android.net.Uri?,
+        genre: String? = null
+    ) {
         withContext(Dispatchers.IO) {
-            library.updateMetadata(track, title, artist, album, year, artwork)
+            library.updateMetadata(track, title, artist, album, year, artwork, genre)
         }
         loadLibrary()
     }
@@ -490,6 +507,99 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().contentResolver, listOf(track.uri)
             ).intentSender
         } else null
+
+    fun createBatchMetadataWriteRequest(tracks: List<AudioTrack>): android.content.IntentSender? =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && tracks.isNotEmpty()) {
+            android.provider.MediaStore.createWriteRequest(
+                getApplication<Application>().contentResolver, tracks.map { it.uri }
+            ).intentSender
+        } else null
+
+    fun startBatchMetadataScan(options: MetadataScanOptions = MetadataScanOptions()) {
+        val tracks = mutableState.value.tracks
+        if (tracks.isEmpty() || mutableState.value.isScanningMetadata) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                isScanningMetadata = true,
+                metadataScanProgress = 0,
+                metadataScanTotal = tracks.size,
+                metadataScanCurrentTrack = "",
+                metadataProposals = emptyList()
+            )
+            val results = metadataScanner.scanTracks(
+                tracks = tracks,
+                options = options
+            ) { scanned, total, name ->
+                mutableState.value = mutableState.value.copy(
+                    metadataScanProgress = scanned,
+                    metadataScanTotal = total,
+                    metadataScanCurrentTrack = name
+                )
+            }
+            mutableState.value = mutableState.value.copy(
+                isScanningMetadata = false,
+                metadataProposals = results
+            )
+        }
+    }
+
+    fun toggleProposalSelection(index: Int) {
+        val proposals = mutableState.value.metadataProposals.toMutableList()
+        if (index in proposals.indices) {
+            val item = proposals[index]
+            proposals[index] = item.copy(isSelected = !item.isSelected)
+            mutableState.value = mutableState.value.copy(metadataProposals = proposals)
+        }
+    }
+
+    fun selectAllProposals(selectAll: Boolean) {
+        val updated = mutableState.value.metadataProposals.map { it.copy(isSelected = selectAll) }
+        mutableState.value = mutableState.value.copy(metadataProposals = updated)
+    }
+
+    fun clearMetadataProposals() {
+        mutableState.value = mutableState.value.copy(
+            metadataProposals = emptyList(),
+            isScanningMetadata = false,
+            isApplyingMetadataFixes = false
+        )
+    }
+
+    suspend fun applyBatchMetadataFixes(proposals: List<MetadataFixProposal>): Int {
+        val toApply = proposals.filter { it.isSelected && it.hasChanges }
+        if (toApply.isEmpty()) return 0
+        var successCount = 0
+        withContext(Dispatchers.IO) {
+            mutableState.value = mutableState.value.copy(
+                isApplyingMetadataFixes = true,
+                metadataApplyProgress = 0,
+                metadataApplyTotal = toApply.size
+            )
+            toApply.forEachIndexed { index, item ->
+                mutableState.value = mutableState.value.copy(metadataApplyProgress = index + 1)
+                try {
+                    library.updateMetadata(
+                        track = item.track,
+                        title = item.proposedTitle,
+                        artist = item.proposedArtist,
+                        album = item.proposedAlbum,
+                        year = item.proposedYear,
+                        artwork = item.proposedArtworkUri,
+                        genre = item.proposedGenre
+                    )
+                    successCount++
+                } catch (e: Exception) {
+                    android.util.Log.e("MusicViewModel", "Failed to batch update metadata for ${item.track.title}", e)
+                }
+            }
+        }
+        loadLibrary()
+        mutableState.value = mutableState.value.copy(
+            isApplyingMetadataFixes = false,
+            metadataProposals = emptyList()
+        )
+        return successCount
+    }
 
     fun playTracks(queue: List<AudioTrack>, selectedIndex: Int, playlistId: String? = null) {
         val player = controller ?: return
