@@ -28,6 +28,7 @@ data class AudioTrack(
     val genre: String? = null,
     val path: String? = null,
     val relativePath: String? = null,
+    val displayName: String? = null,
     val sizeBytes: Long = 0L,
     val mimeType: String? = null,
     val year: Int = 0
@@ -40,6 +41,7 @@ class MusicLibrary(private val context: Context) {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DATA,
@@ -74,6 +76,7 @@ class MusicLibrary(private val context: Context) {
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val displayNameColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val genreColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -112,6 +115,7 @@ class MusicLibrary(private val context: Context) {
                     } else null,
                     path = if (dataColumn >= 0) cursor.getString(dataColumn) else null,
                     relativePath = if (relativeColumn >= 0) cursor.getString(relativeColumn) else null,
+                    displayName = if (displayNameColumn >= 0) cursor.getString(displayNameColumn) else null,
                     sizeBytes = if (sizeColumn >= 0) cursor.getLong(sizeColumn) else 0L,
                     mimeType = if (mimeColumn >= 0) cursor.getString(mimeColumn) else null,
                     year = if (yearColumn >= 0) cursor.getInt(yearColumn) else 0
