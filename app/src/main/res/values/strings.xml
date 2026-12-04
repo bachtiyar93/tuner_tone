@@ -301,6 +301,7 @@
     <string name="metadata_autofix_fix_year">Perbaiki tahun</string>
     <string name="metadata_autofix_fix_genre">Perbaiki genre</string>
     <string name="metadata_autofix_fix_artwork">Perbaiki sampul album</string>
+    <string name="metadata_autofix_rename_files">Rapikan nama file saat menerapkan</string>
     <string name="metadata_autofix_start_scan">Mulai Pemindaian</string>
     <string name="metadata_autofix_no_changes">Semua lagu di pustaka sudah memiliki metadata yang lengkap dan bersih.</string>
     <string name="metadata_autofix_found_changes">Ditemukan %1$d lagu yang membutuhkan perbaikan metadata.</string>

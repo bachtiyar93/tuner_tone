@@ -72,6 +72,7 @@ data class MusicUiState(
     val metadataScanTotal: Int = 0,
     val metadataScanCurrentTrack: String = "",
     val metadataProposals: List<MetadataFixProposal> = emptyList(),
+    val metadataRenameFilesOnApply: Boolean = false,
     val isApplyingMetadataFixes: Boolean = false,
     val metadataApplyProgress: Int = 0,
     val metadataApplyTotal: Int = 0
@@ -524,7 +525,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 metadataScanProgress = 0,
                 metadataScanTotal = tracks.size,
                 metadataScanCurrentTrack = "",
-                metadataProposals = emptyList()
+                metadataProposals = emptyList(),
+                metadataRenameFilesOnApply = options.renameFilesOnApply
             )
             val results = metadataScanner.scanTracks(
                 tracks = tracks,
@@ -560,12 +562,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun clearMetadataProposals() {
         mutableState.value = mutableState.value.copy(
             metadataProposals = emptyList(),
+            metadataRenameFilesOnApply = false,
             isScanningMetadata = false,
             isApplyingMetadataFixes = false
         )
     }
 
-    suspend fun applyBatchMetadataFixes(proposals: List<MetadataFixProposal>): Int {
+    suspend fun applyBatchMetadataFixes(
+        proposals: List<MetadataFixProposal>,
+        renameFilesOnApply: Boolean = false
+    ): Int {
         val toApply = proposals.filter { it.isSelected && it.hasChanges }
         if (toApply.isEmpty()) return 0
         var successCount = 0
@@ -587,6 +593,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         artwork = item.proposedArtworkUri,
                         genre = item.proposedGenre
                     )
+                    if (renameFilesOnApply) {
+                        runCatching {
+                            library.renameTrackFile(item.track, item.proposedArtist, item.proposedTitle)
+                        }.onFailure { renameError ->
+                            android.util.Log.w(
+                                "MusicViewModel",
+                                "Failed to rename file for ${item.track.title}",
+                                renameError
+                            )
+                        }
+                    }
                     successCount++
                 } catch (e: Exception) {
                     android.util.Log.e("MusicViewModel", "Failed to batch update metadata for ${item.track.title}", e)
@@ -596,7 +613,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         loadLibrary()
         mutableState.value = mutableState.value.copy(
             isApplyingMetadataFixes = false,
-            metadataProposals = emptyList()
+            metadataProposals = emptyList(),
+            metadataRenameFilesOnApply = false
         )
         return successCount
     }

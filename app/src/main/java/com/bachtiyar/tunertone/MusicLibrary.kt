@@ -35,6 +35,73 @@ data class AudioTrack(
 )
 
 class MusicLibrary(private val context: Context) {
+    private fun sanitizeFilePart(value: String): String =
+        value
+            .replace(Regex("""[\\/:*?"<>|]"""), " ")
+            .replace(Regex("""[\u0000-\u001F]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+    private fun resolveExtension(track: AudioTrack): String {
+        val fromDisplayName = track.displayName?.substringAfterLast('.', "")
+            ?.takeIf { it.isNotBlank() && it != track.displayName }
+        val fromPath = track.path?.substringAfterLast('.', "")?.takeIf { it.isNotBlank() }
+        val fromMime = when (track.mimeType?.lowercase()) {
+            "audio/mpeg" -> "mp3"
+            "audio/flac", "audio/x-flac" -> "flac"
+            "audio/mp4", "audio/x-m4a" -> "m4a"
+            "audio/ogg", "application/ogg" -> "ogg"
+            else -> ""
+        }
+        return (fromDisplayName ?: fromPath ?: fromMime).lowercase()
+    }
+
+    fun renameTrackFile(track: AudioTrack, artist: String, title: String): Boolean {
+        val safeTitle = sanitizeFilePart(title).take(100)
+        if (safeTitle.isBlank()) return false
+        val unknownArtistKey = context.getString(R.string.unknown_artist).lowercase()
+        val safeArtist = sanitizeFilePart(artist)
+            .take(60)
+            .takeIf { it.isNotBlank() && it.lowercase() != unknownArtistKey && it.lowercase() != "unknown" }
+        val baseName = if (safeArtist != null) "$safeArtist - $safeTitle" else safeTitle
+        val extension = resolveExtension(track)
+        val targetDisplayName = if (extension.isNotBlank()) "$baseName.$extension" else baseName
+        val currentDisplayName = track.displayName
+            ?: track.path?.substringAfterLast(File.separatorChar)
+            ?: ""
+        if (targetDisplayName.equals(currentDisplayName, ignoreCase = true)) return false
+
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, targetDisplayName)
+        }
+        val updatedRows = runCatching { resolver.update(track.uri, values, null, null) }.getOrNull() ?: 0
+        if (updatedRows > 0) {
+            track.path?.let { path ->
+                runCatching { android.media.MediaScannerConnection.scanFile(context, arrayOf(path), null, null) }
+            }
+            return true
+        }
+
+        val currentPath = track.path ?: return false
+        val sourceFile = File(currentPath)
+        val parent = sourceFile.parentFile ?: return false
+        val destination = File(parent, targetDisplayName)
+        if (!sourceFile.exists() || destination.exists()) return false
+        val renamed = sourceFile.renameTo(destination)
+        if (renamed) {
+            runCatching {
+                android.media.MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(sourceFile.absolutePath, destination.absolutePath),
+                    null,
+                    null
+                )
+            }
+        }
+        return renamed
+    }
+
     fun loadTracks(): List<AudioTrack> {
         val projection = mutableListOf(
             MediaStore.Audio.Media._ID,

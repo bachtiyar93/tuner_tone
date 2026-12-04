@@ -1803,6 +1803,7 @@ fun MetadataAutoFixDialog(
     var fixYear by remember { mutableStateOf(true) }
     var fixGenre by remember { mutableStateOf(true) }
     var fixArtwork by remember { mutableStateOf(false) }
+    var renameFilesOnApply by remember { mutableStateOf(false) }
     val selectedOptions = MetadataScanOptions(
         includeOnline = includeOnline,
         fixTitle = fixTitle,
@@ -1810,7 +1811,8 @@ fun MetadataAutoFixDialog(
         fixAlbum = includeOnline && fixAlbum,
         fixYear = includeOnline && fixYear,
         fixGenre = includeOnline && fixGenre,
-        fixArtwork = includeOnline && fixArtwork
+        fixArtwork = includeOnline && fixArtwork,
+        renameFilesOnApply = renameFilesOnApply
     )
     val hasAnyFixEnabled = selectedOptions.hasAnyFixEnabled()
 
@@ -2014,6 +2016,11 @@ fun MetadataAutoFixDialog(
                                             checked = fixArtwork,
                                             enabled = includeOnline,
                                             onCheckedChange = { fixArtwork = it }
+                                        )
+                                        MetadataOptionSwitchRow(
+                                            label = stringResource(R.string.metadata_autofix_rename_files),
+                                            checked = renameFilesOnApply,
+                                            onCheckedChange = { renameFilesOnApply = it }
                                         )
                                     }
                                 }

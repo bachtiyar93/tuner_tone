@@ -301,6 +301,7 @@
     <string name="metadata_autofix_fix_year">Fix year</string>
     <string name="metadata_autofix_fix_genre">Fix genre</string>
     <string name="metadata_autofix_fix_artwork">Fix album artwork</string>
+    <string name="metadata_autofix_rename_files">Tidy file names while applying fixes</string>
     <string name="metadata_autofix_start_scan">Start Scanning</string>
     <string name="metadata_autofix_no_changes">All tracks in your library already have clean and complete metadata.</string>
     <string name="metadata_autofix_found_changes">Found %1$d tracks needing metadata fixes.</string>

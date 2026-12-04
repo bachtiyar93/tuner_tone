@@ -153,6 +153,7 @@ fun MusicScreen(
     var menuAction by remember { mutableStateOf<TrackAction?>(null) }
     var pendingEdit by remember { mutableStateOf<MetadataEdit?>(null) }
     var pendingBatchApply by remember { mutableStateOf<List<MetadataFixProposal>>(emptyList()) }
+    var pendingBatchRenameFiles by remember { mutableStateOf(false) }
     var savingMetadata by remember { mutableStateOf(false) }
     var savingBatchMetadata by remember { mutableStateOf(false) }
     var showMetadataAutoFixDialog by remember { mutableStateOf(false) }
@@ -188,12 +189,15 @@ fun MusicScreen(
             }
         }
     }
-    fun performGrantedBatchApply(proposals: List<MetadataFixProposal>) {
+    fun performGrantedBatchApply(proposals: List<MetadataFixProposal>, renameFilesOnApply: Boolean) {
         if (savingBatchMetadata) return
         savingBatchMetadata = true
         scope.launch {
             try {
-                val count = viewModel.applyBatchMetadataFixes(proposals)
+                val count = viewModel.applyBatchMetadataFixes(
+                    proposals = proposals,
+                    renameFilesOnApply = renameFilesOnApply
+                )
                 if (count > 0) {
                     Toast.makeText(context, context.getString(R.string.metadata_autofix_success, count), Toast.LENGTH_SHORT).show()
                     showMetadataAutoFixDialog = false
@@ -207,6 +211,7 @@ fun MusicScreen(
             } finally {
                 savingBatchMetadata = false
                 pendingBatchApply = emptyList()
+                pendingBatchRenameFiles = false
             }
         }
     }
@@ -228,11 +233,13 @@ fun MusicScreen(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         val proposals = pendingBatchApply
+        val renameFilesOnApply = pendingBatchRenameFiles
         if (result.resultCode == Activity.RESULT_OK && proposals.isNotEmpty()) {
-            performGrantedBatchApply(proposals)
+            performGrantedBatchApply(proposals, renameFilesOnApply)
         } else {
             savingBatchMetadata = false
             pendingBatchApply = emptyList()
+            pendingBatchRenameFiles = false
             Toast.makeText(context, context.getString(R.string.metadata_failed), Toast.LENGTH_SHORT).show()
         }
     }
@@ -242,14 +249,16 @@ fun MusicScreen(
         val edit = pendingEdit
         pendingEdit = null
         val batch = pendingBatchApply
+        val renameFilesOnApply = pendingBatchRenameFiles
         if (granted && edit != null) {
             performGrantedEdit(edit)
         } else if (granted && batch.isNotEmpty()) {
-            performGrantedBatchApply(batch)
+            performGrantedBatchApply(batch, renameFilesOnApply)
         } else {
             savingMetadata = false
             savingBatchMetadata = false
             pendingBatchApply = emptyList()
+            pendingBatchRenameFiles = false
             Toast.makeText(context, context.getString(R.string.metadata_failed), Toast.LENGTH_SHORT).show()
         }
     }
@@ -344,6 +353,7 @@ fun MusicScreen(
                     val selected = state.metadataProposals.filter { it.isSelected && it.hasChanges }
                     if (selected.isEmpty()) return@MetadataAutoFixDialog
                     pendingBatchApply = selected
+                    pendingBatchRenameFiles = state.metadataRenameFilesOnApply
                     if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P &&
                         androidx.core.content.ContextCompat.checkSelfPermission(
                             context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -358,7 +368,7 @@ fun MusicScreen(
                             if (request != null) {
                                 batchWriteLauncher.launch(IntentSenderRequest.Builder(request).build())
                             } else {
-                                performGrantedBatchApply(selected)
+                                performGrantedBatchApply(selected, state.metadataRenameFilesOnApply)
                             }
                         } catch (exception: kotlinx.coroutines.CancellationException) {
                             throw exception
@@ -372,6 +382,7 @@ fun MusicScreen(
                                 )
                             } else {
                                 pendingBatchApply = emptyList()
+                                pendingBatchRenameFiles = false
                                 savingBatchMetadata = false
                                 showMetadataError(exception)
                             }
@@ -381,6 +392,7 @@ fun MusicScreen(
                 onDismiss = {
                     viewModel.clearMetadataProposals()
                     pendingBatchApply = emptyList()
+                    pendingBatchRenameFiles = false
                     savingBatchMetadata = false
                     showMetadataAutoFixDialog = false
                 }

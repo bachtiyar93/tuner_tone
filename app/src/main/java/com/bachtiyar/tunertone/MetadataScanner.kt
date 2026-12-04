@@ -43,7 +43,8 @@ data class MetadataScanOptions(
     val fixAlbum: Boolean = true,
     val fixYear: Boolean = true,
     val fixGenre: Boolean = true,
-    val fixArtwork: Boolean = false
+    val fixArtwork: Boolean = false,
+    val renameFilesOnApply: Boolean = false
 ) {
     fun hasAnyFixEnabled(): Boolean = fixTitle || fixArtist || fixAlbum || fixYear || fixGenre || fixArtwork
     fun needsOnlineLookup(): Boolean = includeOnline && hasAnyFixEnabled()
@@ -136,10 +137,11 @@ object FilenameCleaner {
 }
 
 class OnlineMetadataFetcher {
-    suspend fun fetchMetadata(query: String): OnlineTrackMetadata? = withContext(Dispatchers.IO) {
+    suspend fun fetchMetadataCandidates(query: String, limit: Int = 6): List<OnlineTrackMetadata> = withContext(Dispatchers.IO) {
         try {
             val encodedQuery = URLEncoder.encode(query, "UTF-8")
-            val urlString = "https://itunes.apple.com/search?term=$encodedQuery&entity=song&limit=5"
+            val safeLimit = limit.coerceIn(1, 25)
+            val urlString = "https://itunes.apple.com/search?term=$encodedQuery&entity=song&limit=$safeLimit"
             val url = URL(urlString)
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5000
@@ -148,12 +150,12 @@ class OnlineMetadataFetcher {
                 setRequestProperty("User-Agent", "TunerToneMusicApp/1.0")
             }
             if (connection.responseCode != 200) {
-                return@withContext null
+                return@withContext emptyList()
             }
             val responseText = connection.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(responseText)
             val resultCount = json.optInt("resultCount", 0)
-            if (resultCount <= 0) return@withContext null
+            if (resultCount <= 0) return@withContext emptyList()
 
             val candidates = mutableListOf<OnlineTrackMetadata>()
             val results = json.optJSONArray("results")
@@ -180,15 +182,10 @@ class OnlineMetadataFetcher {
                     artworkUrl = artworkUrl
                 )
             }
-            if (candidates.isEmpty()) return@withContext null
-            candidates.maxByOrNull {
-                (if (it.year > 0) 3 else 0) +
-                    (if (it.album.isNotBlank()) 2 else 0) +
-                    (if (!it.genre.isNullOrBlank()) 1 else 0)
-            }
+            candidates
         } catch (e: Exception) {
             Log.w("OnlineMetadataFetcher", "Failed to fetch metadata for query: $query", e)
-            null
+            emptyList()
         }
     }
 
@@ -216,28 +213,6 @@ class OnlineMetadataFetcher {
 
 class MetadataScanner(private val context: Context) {
     private val itunesFetcher = OnlineMetadataFetcher()
-    private val knownGenreKeywords = mapOf(
-        "pop" to "Pop",
-        "rock" to "Rock",
-        "jazz" to "Jazz",
-        "classical" to "Classical",
-        "dangdut" to "Dangdut",
-        "metal" to "Metal",
-        "hiphop" to "Hip-Hop",
-        "hip hop" to "Hip-Hop",
-        "rap" to "Rap",
-        "rnb" to "R&B",
-        "edm" to "EDM",
-        "electronic" to "Electronic",
-        "acoustic" to "Acoustic",
-        "indie" to "Indie",
-        "kpop" to "K-Pop",
-        "jpop" to "J-Pop",
-        "reggae" to "Reggae",
-        "blues" to "Blues",
-        "country" to "Country",
-        "folk" to "Folk"
-    )
 
     private fun extractYearFromText(text: String): Int {
         val match = Regex("""\b(19\d{2}|20\d{2})\b""").find(text)?.value ?: return 0
@@ -270,69 +245,6 @@ class MetadataScanner(private val context: Context) {
         return key.isBlank() || key == "unknown" || key == "unknowngenre" || key == "genre"
     }
 
-    private fun extractAlbumFromTrack(track: AudioTrack, cleanArtist: String, cleanTitle: String): String {
-        val unknownAlbum = context.getString(R.string.unknown_album)
-        if (!isUnknownAlbumValue(track.album)) return ""
-        val relativeSegments = track.relativePath
-            ?.trim('/', '\\')
-            ?.split('/', '\\')
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
-        val pathSegments = track.path
-            ?.replace('\\', '/')
-            ?.split('/')
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
-        val candidate = when {
-            relativeSegments.isNotEmpty() -> relativeSegments.last()
-            pathSegments.size >= 2 -> pathSegments[pathSegments.size - 2]
-            else -> ""
-        }
-        val cleaned = FilenameCleaner.cleanMetadataField(candidate)
-        if (cleaned.isBlank()) return ""
-        if (FilenameCleaner.isLikelyMetadataNoise(cleaned)) return ""
-        if (FilenameCleaner.canonicalKey(cleaned) == FilenameCleaner.canonicalKey(unknownAlbum)) return ""
-        val candidateKey = FilenameCleaner.canonicalKey(cleaned)
-        val artistKey = FilenameCleaner.canonicalKey(cleanArtist)
-        val titleKey = FilenameCleaner.canonicalKey(cleanTitle)
-        if (candidateKey == artistKey || candidateKey == titleKey) return ""
-        if (Regex("""(?i)\b(music|audio|downloads?|lagu|songs?|mp3|recordings?|storage|emulated)\b""").containsMatchIn(cleaned)) return ""
-        if (cleaned.length < 3 || cleaned.length > 40) return ""
-        return cleaned
-    }
-
-    private fun extractGenreFromTrack(track: AudioTrack): String? {
-        if (!isUnknownGenreValue(track.genre)) return null
-        val segments = buildList {
-            addAll(
-                track.relativePath
-                    ?.trim('/', '\\')
-                    ?.split('/', '\\')
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
-            )
-            addAll(
-                track.path
-                    ?.replace('\\', '/')
-                    ?.split('/')
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
-            )
-        }
-        val normalized = segments
-            .flatMap { it.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9+&-]+""")) }
-            .map { it.trim() }
-            .filter { it.length >= 3 }
-            .toSet()
-        return knownGenreKeywords.entries.firstOrNull { (key, _) ->
-            key in normalized
-        }?.value
-    }
-
     private fun tokenSet(text: String): Set<String> =
         text.lowercase(Locale.ROOT)
             .split(Regex("""\s+"""))
@@ -346,6 +258,42 @@ class MetadataScanner(private val context: Context) {
         if (leftTokens.isEmpty() || rightTokens.isEmpty()) return 0f
         val overlap = leftTokens.intersect(rightTokens).size.toFloat()
         return overlap / minOf(leftTokens.size, rightTokens.size).toFloat()
+    }
+
+    private fun candidateMatchScore(
+        candidate: OnlineTrackMetadata,
+        targetTitle: String,
+        targetArtist: String?
+    ): Int {
+        val cTitle = FilenameCleaner.cleanMetadataField(candidate.title)
+        val cArtist = FilenameCleaner.cleanArtistField(candidate.artist)
+        if (FilenameCleaner.isLikelyMetadataNoise(cTitle) || FilenameCleaner.isLikelyMetadataNoise(cArtist)) return -100
+
+        val tTitle = FilenameCleaner.cleanMetadataField(targetTitle)
+        val tArtist = targetArtist?.let { FilenameCleaner.cleanArtistField(it) }.orEmpty()
+        val cTitleKey = FilenameCleaner.canonicalKey(cTitle)
+        val cArtistKey = FilenameCleaner.canonicalKey(cArtist)
+        val tTitleKey = FilenameCleaner.canonicalKey(tTitle)
+        val tArtistKey = FilenameCleaner.canonicalKey(tArtist)
+
+        var score = 0
+        if (tTitleKey.isNotBlank()) {
+            score += when {
+                cTitleKey == tTitleKey -> 6
+                tokenOverlapRatio(cTitle, tTitle) >= 0.7f -> 4
+                tokenOverlapRatio(cTitle, tTitle) >= 0.5f -> 2
+                else -> -2
+            }
+        }
+        if (tArtistKey.isNotBlank()) {
+            score += when {
+                cArtistKey == tArtistKey -> 5
+                tokenOverlapRatio(cArtist, tArtist) >= 0.7f -> 3
+                tokenOverlapRatio(cArtist, tArtist) >= 0.5f -> 1
+                else -> -3
+            }
+        }
+        return score
     }
 
     private fun looksCleanAndSpecific(text: String): Boolean {
@@ -502,23 +450,29 @@ class MetadataScanner(private val context: Context) {
                 val searchQueries = buildOnlineQueryCandidates(track, queryTitle, queryArtist)
                 val onlineResults = mutableListOf<OnlineTrackMetadata>()
                 for (query in searchQueries) {
-                    val result = runCatching { itunesFetcher.fetchMetadata(query) }.getOrNull()
-                    if (result != null) {
-                        onlineResults += result
-                    }
-                    // Keep API usage light and avoid throttling: 2 good candidates are enough.
-                    if (onlineResults.size >= 2) break
+                    val results = runCatching { itunesFetcher.fetchMetadataCandidates(query, limit = 6) }.getOrDefault(emptyList())
+                    if (results.isNotEmpty()) onlineResults += results
+                    // Keep API usage light and avoid throttling.
+                    if (onlineResults.size >= 10) break
                 }
                 val distinctOnlineResults = onlineResults
                     .distinctBy { "${FilenameCleaner.canonicalKey(it.artist)}|${FilenameCleaner.canonicalKey(it.title)}" }
-                if (distinctOnlineResults.isNotEmpty()) {
+                val rankedCandidates = distinctOnlineResults
+                    .map { it to candidateMatchScore(it, queryTitle, queryArtist) }
+                    .sortedByDescending { it.second }
+                val minScore = if (!queryArtist.isNullOrBlank()) 6 else 4
+                val strongCandidates = rankedCandidates
+                    .filter { it.second >= minScore }
+                    .map { it.first }
+
+                if (strongCandidates.isNotEmpty()) {
                     onlineMatched = true
 
                     if (options.fixTitle) {
                         proposedTitle = resolveBestField(
                             existing = track.title,
                             localClean = cleanTitle,
-                            candidates = distinctOnlineResults.map { it.title },
+                            candidates = strongCandidates.map { it.title },
                             clean = FilenameCleaner::cleanMetadataField
                         )
                     }
@@ -526,7 +480,7 @@ class MetadataScanner(private val context: Context) {
                         proposedArtist = resolveBestField(
                             existing = track.artist,
                             localClean = cleanArtist,
-                            candidates = distinctOnlineResults.map { it.artist },
+                            candidates = strongCandidates.map { it.artist },
                             clean = FilenameCleaner::cleanArtistField,
                             unknownAliases = setOf(context.getString(R.string.unknown_artist), "Unknown Artist", "Unknown")
                         )
@@ -536,21 +490,15 @@ class MetadataScanner(private val context: Context) {
                         proposedAlbum = resolveBestField(
                             existing = track.album,
                             localClean = FilenameCleaner.cleanMetadataField(track.album),
-                            candidates = distinctOnlineResults.map { it.album },
+                            candidates = strongCandidates.map { it.album },
                             clean = FilenameCleaner::cleanMetadataField,
                             allowSingleSource = existingAlbumUnknown,
                             requireSimilarityIfExistingLooksClean = !existingAlbumUnknown,
                             unknownAliases = setOf(context.getString(R.string.unknown_album), "Unknown Album", "Unknown")
                         )
-                        if (existingAlbumUnknown &&
-                            FilenameCleaner.canonicalKey(proposedAlbum) == FilenameCleaner.canonicalKey(track.album)
-                        ) {
-                            val albumFromPath = extractAlbumFromTrack(track, cleanArtist, cleanTitle)
-                            if (albumFromPath.isNotBlank()) proposedAlbum = albumFromPath
-                        }
                     }
                     if (options.fixYear) {
-                        val validYears = distinctOnlineResults.map { it.year }.filter { it > 0 }
+                        val validYears = strongCandidates.map { it.year }.filter { it > 0 }
                         if (validYears.isNotEmpty()) {
                             proposedYear = validYears.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: proposedYear
                         }
@@ -560,7 +508,7 @@ class MetadataScanner(private val context: Context) {
                         }
                     }
                     if (options.fixGenre) {
-                        val validGenres = distinctOnlineResults.mapNotNull { it.genre?.takeIf { g -> !g.isNullBackup() } }
+                        val validGenres = strongCandidates.mapNotNull { it.genre?.takeIf { g -> !g.isNullBackup() } }
                         if (validGenres.isNotEmpty()) {
                             val existingGenreUnknown = isUnknownGenreValue(track.genre)
                             val resolvedGenre = resolveBestField(
@@ -573,15 +521,13 @@ class MetadataScanner(private val context: Context) {
                                 unknownAliases = setOf("Unknown", "Unknown Genre", "Genre")
                             )
                             if (resolvedGenre.isNotBlank()) proposedGenre = resolvedGenre
-                        } else if (isUnknownGenreValue(proposedGenre)) {
-                            proposedGenre = extractGenreFromTrack(track)
                         }
                     }
 
                     if (options.fixArtwork) {
-                        val artworkUrl = distinctOnlineResults.firstNotNullOfOrNull { it.artworkUrl }
+                        val artworkUrl = strongCandidates.firstNotNullOfOrNull { it.artworkUrl }
                         val artworkCandidate = findBestArtworkMatch(
-                            candidates = distinctOnlineResults,
+                            candidates = strongCandidates,
                             targetTitle = proposedTitle,
                             targetArtist = proposedArtist
                         )
@@ -612,13 +558,6 @@ class MetadataScanner(private val context: Context) {
                 if (options.fixYear) {
                     val yearFromName = extractYearFromTrack(track, rawName)
                     if (yearFromName > 0) proposedYear = yearFromName
-                }
-                if (options.fixAlbum) {
-                    val albumFromPath = extractAlbumFromTrack(track, cleanArtist, cleanTitle)
-                    if (albumFromPath.isNotBlank()) proposedAlbum = albumFromPath
-                }
-                if (options.fixGenre && isUnknownGenreValue(proposedGenre)) {
-                    proposedGenre = extractGenreFromTrack(track)
                 }
             }
 
