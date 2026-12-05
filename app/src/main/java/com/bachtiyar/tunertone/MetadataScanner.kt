@@ -296,6 +296,28 @@ class MetadataScanner(private val context: Context) {
         return score
     }
 
+    private fun selectStrongCandidates(
+        rankedCandidates: List<Pair<OnlineTrackMetadata, Int>>,
+        targetTitle: String,
+        hasArtistQuery: Boolean
+    ): List<OnlineTrackMetadata> {
+        val minScore = if (hasArtistQuery) 6 else 4
+        val targetTitleClean = FilenameCleaner.cleanMetadataField(targetTitle)
+        val targetTitleKey = FilenameCleaner.canonicalKey(targetTitleClean)
+        return rankedCandidates
+            .filter { (candidate, score) ->
+                if (score >= minScore) return@filter true
+                val candidateTitleClean = FilenameCleaner.cleanMetadataField(candidate.title)
+                val candidateTitleKey = FilenameCleaner.canonicalKey(candidateTitleClean)
+                if (targetTitleKey.isNotBlank() && candidateTitleKey == targetTitleKey && score >= 3) {
+                    return@filter true
+                }
+                val titleOverlap = tokenOverlapRatio(candidateTitleClean, targetTitleClean)
+                titleOverlap >= 0.8f && score >= 2
+            }
+            .map { it.first }
+    }
+
     private fun looksCleanAndSpecific(text: String): Boolean {
         if (text.isBlank()) return false
         if (FilenameCleaner.isLikelyMetadataNoise(text)) return false
@@ -460,10 +482,11 @@ class MetadataScanner(private val context: Context) {
                 val rankedCandidates = distinctOnlineResults
                     .map { it to candidateMatchScore(it, queryTitle, queryArtist) }
                     .sortedByDescending { it.second }
-                val minScore = if (!queryArtist.isNullOrBlank()) 6 else 4
-                val strongCandidates = rankedCandidates
-                    .filter { it.second >= minScore }
-                    .map { it.first }
+                val strongCandidates = selectStrongCandidates(
+                    rankedCandidates = rankedCandidates,
+                    targetTitle = queryTitle,
+                    hasArtistQuery = !queryArtist.isNullOrBlank()
+                )
 
                 if (strongCandidates.isNotEmpty()) {
                     onlineMatched = true

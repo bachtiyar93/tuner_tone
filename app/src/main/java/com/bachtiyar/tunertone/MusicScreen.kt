@@ -117,7 +117,8 @@ private data class MetadataEdit(
     val artist: String,
     val album: String,
     val year: Int,
-    val artwork: Uri?
+    val artwork: Uri?,
+    val genre: String
 )
 
 @Composable
@@ -169,7 +170,7 @@ fun MusicScreen(
         Toast.makeText(context, context.getString(message), Toast.LENGTH_LONG).show()
     }
     suspend fun applyEdit(edit: MetadataEdit) {
-        viewModel.updateMetadata(edit.track, edit.title, edit.artist, edit.album, edit.year, edit.artwork)
+        viewModel.updateMetadata(edit.track, edit.title, edit.artist, edit.album, edit.year, edit.artwork, edit.genre)
         Toast.makeText(context, context.getString(R.string.metadata_saved), Toast.LENGTH_SHORT).show()
         if (menuTrack?.id == edit.track.id && menuAction == TrackAction.EDIT_METADATA) {
             menuTrack = null
@@ -328,8 +329,8 @@ fun MusicScreen(
                 TrackDetailDialog(dialogTrack, dismiss)
             }
             TrackAction.EDIT_METADATA -> TunerToneTheme(mode = state.themeMode, customization = state.themeCustomization) {
-                EditMetadataDialog(dialogTrack, saving = savingMetadata, onSave = { title, artist, album, year, artwork ->
-                    saveMetadata(MetadataEdit(dialogTrack, title, artist, album, year, artwork))
+                EditMetadataDialog(dialogTrack, saving = savingMetadata, onSave = { title, artist, album, year, artwork, genre ->
+                    saveMetadata(MetadataEdit(dialogTrack, title, artist, album, year, artwork, genre))
                 }, onDismiss = dismiss)
             }
             else -> dismiss()

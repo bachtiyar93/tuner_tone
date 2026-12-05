@@ -50,13 +50,14 @@ class MetadataEditTest {
                 id = 0, title = "Before", artist = "", album = "", durationMs = 1000,
                 uri = uri, artworkUri = null, path = path, mimeType = mimeType
             )
-            MusicLibrary(context).updateMetadata(track, "After", "Artist", "Album", 2024, Uri.fromFile(cover))
+            MusicLibrary(context).updateMetadata(track, "After", "Artist", "Album", 2024, Uri.fromFile(cover), "Rock")
             resolver.openInputStream(uri)!!.use { input -> copy.outputStream().use { input.copyTo(it) } }
             val tag = AudioFileIO.read(copy).tag
             assertEquals("After", tag.getFirst(FieldKey.TITLE))
             assertEquals("Artist", tag.getFirst(FieldKey.ARTIST))
             assertEquals("Album", tag.getFirst(FieldKey.ALBUM))
             assertEquals("2024", tag.getFirst(FieldKey.YEAR))
+            assertEquals("Rock", tag.getFirst(FieldKey.GENRE))
             assertNotNull(tag.firstArtwork)
             assertArrayEquals(cover.readBytes(), tag.firstArtwork.binaryData)
             val retriever = android.media.MediaMetadataRetriever()
@@ -87,13 +88,14 @@ class MetadataEditTest {
                 val after = resolver.openInputStream(uri)!!.use { it.readBytes() }
                 assertArrayEquals(before, after)
             }
-            MusicLibrary(context).updateMetadata(track, "Cleared", "", "", 0, null)
+            MusicLibrary(context).updateMetadata(track, "Cleared", "", "", 0, null, "")
             resolver.openInputStream(uri)!!.use { input -> copy.outputStream().use { input.copyTo(it) } }
             val cleared = AudioFileIO.read(copy).tag
             assertEquals("Cleared", cleared.getFirst(FieldKey.TITLE))
             assertEquals("", cleared.getFirst(FieldKey.ARTIST))
             assertEquals("", cleared.getFirst(FieldKey.ALBUM))
             assertEquals("", cleared.getFirst(FieldKey.YEAR))
+            assertEquals("", cleared.getFirst(FieldKey.GENRE))
             assertNotNull(cleared.firstArtwork)
         } finally {
             resolver.delete(uri, null, null)

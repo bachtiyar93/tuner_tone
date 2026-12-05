@@ -218,13 +218,14 @@ fun TrackDetailDialog(track: AudioTrack, onDismiss: () -> Unit) {
 fun EditMetadataDialog(
     track: AudioTrack,
     saving: Boolean,
-    onSave: (title: String, artist: String, album: String, year: Int, artwork: Uri?) -> Unit,
+    onSave: (title: String, artist: String, album: String, year: Int, artwork: Uri?, genre: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var title by rememberSaveable(track.id) { mutableStateOf(track.title) }
     var artist by rememberSaveable(track.id) { mutableStateOf(track.artist) }
     var album by rememberSaveable(track.id) { mutableStateOf(track.album) }
     var year by rememberSaveable(track.id) { mutableStateOf(track.year.takeIf { it > 0 }?.toString().orEmpty()) }
+    var genre by rememberSaveable(track.id) { mutableStateOf(track.genre.orEmpty()) }
     var artwork by rememberSaveable(track.id) { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) artwork = uri
@@ -251,11 +252,12 @@ fun EditMetadataDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text(stringResource(R.string.detail_year)) }
                 )
+                OutlinedTextField(genre, { genre = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.genre)) })
             }
         },
         confirmButton = {
             TextButton(enabled = title.isNotBlank() && !saving, onClick = {
-                onSave(title.trim(), artist.trim(), album.trim(), year.toIntOrNull() ?: 0, artwork)
+                onSave(title.trim(), artist.trim(), album.trim(), year.toIntOrNull() ?: 0, artwork, genre.trim())
             }) { Text(stringResource(R.string.save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
