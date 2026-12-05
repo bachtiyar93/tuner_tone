@@ -17,7 +17,9 @@ if (versionPropsFile.exists()) {
 }
 
 val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
-    it.contains("assembleRelease", ignoreCase = true) || it.contains("bundleRelease", ignoreCase = true)
+    it.contains("assembleRelease", ignoreCase = true) ||
+            it.contains("bundleRelease", ignoreCase = true) ||
+            it.contains("publishGithubRelease", ignoreCase = true)
 }
 
 var currentVersionCode = (versionProps["VERSION_CODE"] as? String)?.toIntOrNull() ?: 1
@@ -33,6 +35,11 @@ if (isReleaseBuildRequested) {
     versionProps["VERSION_NAME"] = currentVersionName
     versionPropsFile.outputStream().use { versionProps.store(it, "Auto-incremented build version") }
 }
+
+val releaseStoreFile = System.getenv("RELEASE_STORE_FILE")
+val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
 
 android {
     namespace = "com.bachtiyar.tunertone"
@@ -50,8 +57,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            if (!releaseStoreFile.isNullOrBlank()) {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (!releaseStoreFile.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -84,3 +105,4 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }
+

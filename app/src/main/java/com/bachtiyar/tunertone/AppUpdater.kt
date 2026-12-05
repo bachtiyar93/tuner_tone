@@ -77,8 +77,16 @@ class AppUpdater(private val context: Context) {
 
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
+                if (responseCode == HttpURLConnection.HTTP_FORBIDDEN) {
+                    val remaining = connection.getHeaderField("X-RateLimit-Remaining") ?: "?"
+                    return@withContext UpdateStatus.Error(
+                        "Akses GitHub ditolak (HTTP 403). Sisa kuota API: $remaining. Coba lagi beberapa saat atau gunakan repository publik."
+                    )
+                }
                 if (responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@withContext UpdateStatus.Error("Release tidak ditemukan pada repository $cleanOwner/$cleanRepo.")
+                    return@withContext UpdateStatus.Error(
+                        "Release tidak ditemukan pada repository $cleanOwner/$cleanRepo. Pastikan owner/repo benar dan repository dapat diakses publik."
+                    )
                 }
                 return@withContext UpdateStatus.Error("Gagal terhubung ke GitHub (HTTP $responseCode).")
             }

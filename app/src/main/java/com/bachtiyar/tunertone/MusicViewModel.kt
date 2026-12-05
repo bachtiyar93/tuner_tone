@@ -833,10 +833,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 updateStatus = UpdateStatus.Checking,
                 showUpdateDialog = true
             )
-            val parts = mutableState.value.githubRepo.split("/")
-            val owner = parts.getOrNull(0) ?: "bachtiyar"
-            val repo = parts.getOrNull(1) ?: "tuner_tone"
-            val result = appUpdater.checkForUpdate(owner, repo)
+            val normalizedRepo = normalizeGithubRepoInput(mutableState.value.githubRepo)
+            if (normalizedRepo == null) {
+                mutableState.value = mutableState.value.copy(
+                    updateStatus = UpdateStatus.Error("Format repository tidak valid. Gunakan owner/repo atau URL GitHub repository.")
+                )
+                return@launch
+            }
+            val result = appUpdater.checkForUpdate(normalizedRepo.first, normalizedRepo.second)
             mutableState.value = mutableState.value.copy(updateStatus = result)
         }
     }
@@ -906,6 +910,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateDialog() {
         mutableState.value = mutableState.value.copy(showUpdateDialog = false)
+    }
+
+    private fun normalizeGithubRepoInput(input: String): Pair<String, String>? {
+        val raw = input.trim()
+        if (raw.isBlank()) return "bachtiyar93" to "tuner_tone"
+
+        val cleaned = raw
+            .replace("git@github.com:", "github.com/")
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
+            .removeSuffix(".git")
+            .trim('/')
+
+        val withoutHost = if (cleaned.startsWith("github.com/", ignoreCase = true)) {
+            cleaned.substringAfter("github.com/")
+        } else {
+            cleaned
+        }
+
+        val parts = withoutHost.split('/').filter { it.isNotBlank() }
+        if (parts.size < 2) return null
+
+        val owner = parts[0]
+        val repo = parts[1]
+        if (owner.isBlank() || repo.isBlank()) return null
+        return owner to repo
     }
 
     override fun onCleared() {
