@@ -399,6 +399,19 @@ fun MusicScreen(
             )
         }
     }
+    if (state.showUpdateDialog) {
+        TunerToneTheme(mode = state.themeMode, customization = state.themeCustomization) {
+            UpdateDialog(
+                state = state,
+                onDismiss = viewModel::dismissUpdateDialog,
+                onCheckAgain = viewModel::checkForUpdates,
+                onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+                onInstallApk = { apkFile -> viewModel.installApkFile(apkFile) },
+                onOpenSettings = viewModel::openUnknownSourcesSettings,
+                onGithubRepoChanged = viewModel::setGithubRepo
+            )
+        }
+    }
     BackHandler(enabled = page != "library") { back() }
     if (page == "advanced") {
         val activity = context as? Activity
@@ -474,6 +487,9 @@ fun MusicScreen(
                         onThemeCustomization = viewModel::setThemeCustomization,
                         onExportTheme = viewModel::exportThemeCustomization,
                         onImportTheme = viewModel::importThemeCustomization,
+                        onCheckUpdate = viewModel::checkForUpdates,
+                        githubRepo = state.githubRepo,
+                        onGithubRepoChanged = viewModel::setGithubRepo,
                         photoUri = photoUri,
                         onPhotoChanged = {
                             photoUri = it

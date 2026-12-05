@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -141,7 +143,10 @@ fun ProfileDialog(
     themeCustomization: ThemeCustomization = ThemeCustomization(),
     onThemeCustomization: (ThemeCustomization) -> Unit = {},
     onExportTheme: () -> String = { "" },
-    onImportTheme: (String) -> ThemeImportResult = { ThemeImportResult(ThemeCustomization(), false) }
+    onImportTheme: (String) -> ThemeImportResult = { ThemeImportResult(ThemeCustomization(), false) },
+    onCheckUpdate: () -> Unit = {},
+    githubRepo: String = "bachtiyar93/tuner_tone",
+    onGithubRepoChanged: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val preferences = remember(context) {
@@ -321,6 +326,12 @@ fun ProfileDialog(
             title = stringResource(R.string.profile_theme_settings),
             subtitle = stringResource(R.string.profile_theme_settings_subtitle),
             onClick = onTheme
+        )
+        SettingsDestination(
+            symbol = "⟳",
+            title = stringResource(R.string.update_check_title),
+            subtitle = stringResource(R.string.update_check_subtitle),
+            onClick = onCheckUpdate
         )
         Surface(
             modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
@@ -2253,4 +2264,201 @@ private fun ProposalItemCard(
             }
         }
     }
+}
+
+@Composable
+fun UpdateDialog(
+    state: MusicUiState,
+    onDismiss: () -> Unit,
+    onCheckAgain: () -> Unit,
+    onDownloadAndInstall: () -> Unit,
+    onInstallApk: (java.io.File) -> Unit,
+    onOpenSettings: () -> Unit,
+    onGithubRepoChanged: (String) -> Unit
+) {
+    if (!state.showUpdateDialog) return
+
+    val context = LocalContext.current
+    var tempRepo by remember(state.githubRepo) { mutableStateOf(state.githubRepo) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = when (state.updateStatus) {
+                    is UpdateStatus.UpdateAvailable -> stringResource(R.string.update_available_title)
+                    is UpdateStatus.Downloading -> stringResource(R.string.update_check_title)
+                    is UpdateStatus.ReadyToInstall -> stringResource(R.string.update_install_now)
+                    is UpdateStatus.PermissionRequired -> stringResource(R.string.update_permission_required)
+                    is UpdateStatus.Error -> stringResource(R.string.update_check_title)
+                    is UpdateStatus.NoUpdateAvailable -> stringResource(R.string.update_check_title)
+                    is UpdateStatus.Checking -> stringResource(R.string.update_checking)
+                    UpdateStatus.Idle -> stringResource(R.string.update_check_title)
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (val status = state.updateStatus) {
+                    UpdateStatus.Idle, UpdateStatus.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            Text(stringResource(R.string.update_checking))
+                        }
+                    }
+
+                    is UpdateStatus.NoUpdateAvailable -> {
+                        Text(stringResource(R.string.update_no_updates, status.currentVersion))
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = tempRepo,
+                            onValueChange = {
+                                tempRepo = it
+                                onGithubRepoChanged(it)
+                            },
+                            label = { Text(stringResource(R.string.update_repo_setting)) },
+                            placeholder = { Text(stringResource(R.string.update_repo_placeholder)) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+
+                    is UpdateStatus.UpdateAvailable -> {
+                        val release = status.releaseInfo
+                        Text(
+                            stringResource(R.string.update_current_version, status.currentVersion),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            stringResource(R.string.update_new_version, release.versionName),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (release.fileSize > 0) {
+                            val sizeMb = String.format(java.util.Locale.getDefault(), "%.1f MB", release.fileSize / (1024.0 * 1024.0))
+                            Text(
+                                stringResource(R.string.update_file_size, sizeMb),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (release.releaseNotes.isNotBlank()) {
+                            Text(
+                                stringResource(R.string.update_notes_title),
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = release.releaseNotes,
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateStatus.Downloading -> {
+                        Text(stringResource(R.string.update_downloading, status.progressPercent))
+                        LinearProgressIndicator(
+                            progress = { status.progressPercent / 100f },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                        )
+                        if (status.totalBytes > 0) {
+                            val downloadedMb = String.format(java.util.Locale.getDefault(), "%.1f", status.downloadedBytes / (1024.0 * 1024.0))
+                            val totalMb = String.format(java.util.Locale.getDefault(), "%.1f MB", status.totalBytes / (1024.0 * 1024.0))
+                            Text(
+                                "$downloadedMb / $totalMb",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    is UpdateStatus.ReadyToInstall -> {
+                        Text("APK pembaruan (${status.releaseInfo.versionName}) siap diinstal.")
+                    }
+
+                    is UpdateStatus.PermissionRequired -> {
+                        Text(
+                            stringResource(R.string.update_permission_msg),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    is UpdateStatus.Error -> {
+                        Text(
+                            status.message,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (val status = state.updateStatus) {
+                is UpdateStatus.UpdateAvailable -> {
+                    Button(onClick = onDownloadAndInstall) {
+                        Text(stringResource(R.string.update_download_install))
+                    }
+                }
+                is UpdateStatus.ReadyToInstall -> {
+                    Button(onClick = { onInstallApk(status.apkFile) }) {
+                        Text(stringResource(R.string.update_install_now))
+                    }
+                }
+                is UpdateStatus.PermissionRequired -> {
+                    Button(onClick = onOpenSettings) {
+                        Text(stringResource(R.string.update_open_settings))
+                    }
+                }
+                is UpdateStatus.Error -> {
+                    Button(onClick = onCheckAgain) {
+                        Text("Coba Lagi")
+                    }
+                }
+                else -> {}
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val currentStatus = state.updateStatus
+                if (currentStatus is UpdateStatus.UpdateAvailable) {
+                    val htmlUrl = currentStatus.releaseInfo.htmlUrl
+                    if (htmlUrl.isNotBlank()) {
+                        OutlinedButton(onClick = {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {}
+                        }) {
+                            Text(stringResource(R.string.update_open_github))
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        }
+    )
 }

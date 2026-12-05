@@ -310,4 +310,25 @@
     <string name="metadata_autofix_success">Berhasil memperbarui metadata %1$d lagu.</string>
     <string name="metadata_autofix_select_all">Pilih Semua</string>
     <string name="metadata_autofix_deselect_all">Batal Pilih Semua</string>
+
+    <!-- Update & Release -->
+    <string name="update_check_title">Pembaruan Aplikasi</string>
+    <string name="update_check_subtitle">Periksa rilis terbaru dari GitHub</string>
+    <string name="update_checking">Memeriksa pembaruan…</string>
+    <string name="update_available_title">Pembaruan Tersedia!</string>
+    <string name="update_no_updates">Aplikasi Anda sudah versi terbaru (%1$s).</string>
+    <string name="update_current_version">Versi Saat Ini: %1$s</string>
+    <string name="update_new_version">Versi Terbaru: %1$s</string>
+    <string name="update_download_install">Unduh &amp; Install</string>
+    <string name="update_install_now">Install Sekarang</string>
+    <string name="update_open_github">Buka di GitHub</string>
+    <string name="update_downloading">Mengunduh pembaruan… (%1$d%%)</string>
+    <string name="update_permission_required">Izin Instalasi Diperlukan</string>
+    <string name="update_permission_msg">Aplikasi memerlukan izin untuk menginstal APK dari sumber tidak dikenal. Silakan aktifkan izin di Pengaturan.</string>
+    <string name="update_open_settings">Buka Pengaturan</string>
+    <string name="update_repo_setting">Repository GitHub</string>
+    <string name="update_repo_subtitle">Repo tempat mencari rilis APK</string>
+    <string name="update_repo_placeholder">owner/repository (contoh: bachtiyar93/tuner_tone)</string>
+    <string name="update_notes_title">Catatan Rilis:</string>
+    <string name="update_file_size">Ukuran File: %1$s</string>
 </resources>

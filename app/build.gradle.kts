@@ -1,6 +1,37 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+val versionPropsFile = file("version.properties")
+val versionProps = Properties()
+
+if (versionPropsFile.exists()) {
+    versionPropsFile.inputStream().use { versionProps.load(it) }
+} else {
+    versionProps["VERSION_CODE"] = "1"
+    versionProps["VERSION_NAME"] = "1.0.0"
+    versionPropsFile.outputStream().use { versionProps.store(it, "Auto-generated version properties") }
+}
+
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
+    it.contains("assembleRelease", ignoreCase = true) || it.contains("bundleRelease", ignoreCase = true)
+}
+
+var currentVersionCode = (versionProps["VERSION_CODE"] as? String)?.toIntOrNull() ?: 1
+var currentVersionName = (versionProps["VERSION_NAME"] as? String) ?: "1.0.0"
+
+if (isReleaseBuildRequested) {
+    currentVersionCode += 1
+    val parts = currentVersionName.split(".").mapNotNull { it.toIntOrNull() }.toMutableList()
+    while (parts.size < 3) { parts.add(0) }
+    parts[2] += 1
+    currentVersionName = parts.joinToString(".")
+    versionProps["VERSION_CODE"] = currentVersionCode.toString()
+    versionProps["VERSION_NAME"] = currentVersionName
+    versionPropsFile.outputStream().use { versionProps.store(it, "Auto-incremented build version") }
 }
 
 android {
@@ -13,18 +44,19 @@ android {
         applicationId = "com.bachtiyar.tunertone"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = currentVersionCode
+        versionName = currentVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
     compileOptions {

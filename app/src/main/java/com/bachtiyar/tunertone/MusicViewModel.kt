@@ -75,12 +75,16 @@ data class MusicUiState(
     val metadataRenameFilesOnApply: Boolean = false,
     val isApplyingMetadataFixes: Boolean = false,
     val metadataApplyProgress: Int = 0,
-    val metadataApplyTotal: Int = 0
+    val metadataApplyTotal: Int = 0,
+    val updateStatus: UpdateStatus = UpdateStatus.Idle,
+    val githubRepo: String = "bachtiyar93/tuner_tone",
+    val showUpdateDialog: Boolean = false
 )
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val library = MusicLibrary(application)
     private val metadataScanner = MetadataScanner(application)
+    private val appUpdater = AppUpdater(application)
     private val preferences =
         application.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val mutableState = kotlinx.coroutines.flow.MutableStateFlow(MusicUiState())
@@ -174,12 +178,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             preferences.getBoolean("advanced_eq_enabled", false),
             if (savedGains.size == 10 && savedGains.all { it in -1200..1200 }) savedGains else List(10) { 0 }
         )
+        val savedGithubRepo = preferences.getString("github_repo", "bachtiyar93/tuner_tone") ?: "bachtiyar93/tuner_tone"
         mutableState.value = mutableState.value.copy(
             playerMode = savedMode, playerSwipeEnabled = swipeEnabled, themeMode = savedTheme, likedTrackIds = likedIds,
             themeCustomization = themeCustomization,
             advancedEq = advanced,
             playlists = parsePlaylists(preferences.getString(KEY_PLAYLISTS, null)),
-            activePlaylistId = preferences.getString(KEY_ACTIVE_PLAYLIST, null)
+            activePlaylistId = preferences.getString(KEY_ACTIVE_PLAYLIST, null),
+            githubRepo = savedGithubRepo
         )
         val context = getApplication<Application>()
         context.contentResolver.registerContentObserver(
@@ -813,6 +819,93 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         editor.apply()
         lastPersistedAt = System.currentTimeMillis()
+    }
+
+    fun setGithubRepo(repo: String) {
+        val cleanRepo = repo.trim()
+        preferences.edit().putString("github_repo", cleanRepo).apply()
+        mutableState.value = mutableState.value.copy(githubRepo = cleanRepo)
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                updateStatus = UpdateStatus.Checking,
+                showUpdateDialog = true
+            )
+            val parts = mutableState.value.githubRepo.split("/")
+            val owner = parts.getOrNull(0) ?: "bachtiyar"
+            val repo = parts.getOrNull(1) ?: "tuner_tone"
+            val result = appUpdater.checkForUpdate(owner, repo)
+            mutableState.value = mutableState.value.copy(updateStatus = result)
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val currentStatus = mutableState.value.updateStatus
+        val releaseInfo = when (currentStatus) {
+            is UpdateStatus.UpdateAvailable -> currentStatus.releaseInfo
+            is UpdateStatus.Error -> return
+            else -> return
+        }
+
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                updateStatus = UpdateStatus.Downloading(releaseInfo, 0, 0, releaseInfo.fileSize)
+            )
+            val downloadResult = appUpdater.downloadUpdate(releaseInfo) { progress, downloaded, total ->
+                mutableState.value = mutableState.value.copy(
+                    updateStatus = UpdateStatus.Downloading(releaseInfo, progress, downloaded, total)
+                )
+            }
+
+            downloadResult.fold(
+                onSuccess = { apkFile ->
+                    installApkFile(apkFile, releaseInfo)
+                },
+                onFailure = { error ->
+                    mutableState.value = mutableState.value.copy(
+                        updateStatus = UpdateStatus.Error(
+                            error.localizedMessage ?: "Gagal mengunduh APK pembaruan."
+                        )
+                    )
+                }
+            )
+        }
+    }
+
+    fun installApkFile(apkFile: java.io.File, releaseInfo: ReleaseInfo? = null) {
+        val info = releaseInfo
+            ?: (mutableState.value.updateStatus as? UpdateStatus.ReadyToInstall)?.releaseInfo
+            ?: (mutableState.value.updateStatus as? UpdateStatus.Downloading)?.releaseInfo
+            ?: (mutableState.value.updateStatus as? UpdateStatus.UpdateAvailable)?.releaseInfo
+            ?: ReleaseInfo("", "", "", "", "", 0L, "")
+
+        when (val installResult = appUpdater.installApk(apkFile)) {
+            is InstallResult.Success -> {
+                mutableState.value = mutableState.value.copy(
+                    updateStatus = UpdateStatus.ReadyToInstall(info, apkFile)
+                )
+            }
+            is InstallResult.PermissionRequired -> {
+                mutableState.value = mutableState.value.copy(
+                    updateStatus = UpdateStatus.PermissionRequired(apkFile)
+                )
+            }
+            is InstallResult.Error -> {
+                mutableState.value = mutableState.value.copy(
+                    updateStatus = UpdateStatus.Error(installResult.message)
+                )
+            }
+        }
+    }
+
+    fun openUnknownSourcesSettings() {
+        appUpdater.openUnknownSourcesSettings()
+    }
+
+    fun dismissUpdateDialog() {
+        mutableState.value = mutableState.value.copy(showUpdateDialog = false)
     }
 
     override fun onCleared() {
