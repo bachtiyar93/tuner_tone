@@ -407,8 +407,7 @@ fun MusicScreen(
                 onCheckAgain = viewModel::checkForUpdates,
                 onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
                 onInstallApk = { apkFile -> viewModel.installApkFile(apkFile) },
-                onOpenSettings = viewModel::openUnknownSourcesSettings,
-                onGithubRepoChanged = viewModel::setGithubRepo
+                onOpenSettings = viewModel::openUnknownSourcesSettings
             )
         }
     }

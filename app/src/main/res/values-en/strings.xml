@@ -315,10 +315,10 @@
     <string name="update_check_title">App Update</string>
     <string name="update_check_subtitle">Check for latest release from GitHub</string>
     <string name="update_checking">Checking for updates…</string>
-    <string name="update_available_title">Update Available!</string>
-    <string name="update_no_updates">Your app is up to date (%1$s).</string>
+    <string name="update_available_title">Update Available</string>
+    <string name="update_no_updates">Your app is already up to date (v%1$s).</string>
     <string name="update_current_version">Current Version: %1$s</string>
-    <string name="update_new_version">Latest Version: %1$s</string>
+    <string name="update_new_version">Update available v%1$s.</string>
     <string name="update_download_install">Download &amp; Install</string>
     <string name="update_install_now">Install Now</string>
     <string name="update_open_github">Open in GitHub</string>

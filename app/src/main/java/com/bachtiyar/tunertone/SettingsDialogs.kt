@@ -2273,13 +2273,11 @@ fun UpdateDialog(
     onCheckAgain: () -> Unit,
     onDownloadAndInstall: () -> Unit,
     onInstallApk: (java.io.File) -> Unit,
-    onOpenSettings: () -> Unit,
-    onGithubRepoChanged: (String) -> Unit
+    onOpenSettings: () -> Unit
 ) {
     if (!state.showUpdateDialog) return
 
     val context = LocalContext.current
-    var tempRepo by remember(state.githubRepo) { mutableStateOf(state.githubRepo) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2320,18 +2318,6 @@ fun UpdateDialog(
 
                     is UpdateStatus.NoUpdateAvailable -> {
                         Text(stringResource(R.string.update_no_updates, status.currentVersion))
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = tempRepo,
-                            onValueChange = {
-                                tempRepo = it
-                                onGithubRepoChanged(it)
-                            },
-                            label = { Text(stringResource(R.string.update_repo_setting)) },
-                            placeholder = { Text(stringResource(R.string.update_repo_placeholder)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
                     }
 
                     is UpdateStatus.UpdateAvailable -> {

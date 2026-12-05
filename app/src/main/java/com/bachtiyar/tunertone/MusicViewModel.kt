@@ -836,7 +836,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val normalizedRepo = normalizeGithubRepoInput(mutableState.value.githubRepo)
             if (normalizedRepo == null) {
                 mutableState.value = mutableState.value.copy(
-                    updateStatus = UpdateStatus.Error("Format repository tidak valid. Gunakan owner/repo atau URL GitHub repository.")
+                    updateStatus = UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa.")
                 )
                 return@launch
             }

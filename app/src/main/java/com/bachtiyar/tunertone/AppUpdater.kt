@@ -63,7 +63,7 @@ class AppUpdater(private val context: Context) {
             val cleanOwner = repoOwner.trim().removePrefix("/").removeSuffix("/")
             val cleanRepo = repoName.trim().removePrefix("/").removeSuffix("/")
             if (cleanOwner.isBlank() || cleanRepo.isBlank()) {
-                return@withContext UpdateStatus.Error("Repository GitHub tidak valid.")
+                return@withContext UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa.")
             }
 
             val apiUrl = "https://api.github.com/repos/$cleanOwner/$cleanRepo/releases/latest"
@@ -78,17 +78,12 @@ class AppUpdater(private val context: Context) {
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
                 if (responseCode == HttpURLConnection.HTTP_FORBIDDEN) {
-                    val remaining = connection.getHeaderField("X-RateLimit-Remaining") ?: "?"
-                    return@withContext UpdateStatus.Error(
-                        "Akses GitHub ditolak (HTTP 403). Sisa kuota API: $remaining. Coba lagi beberapa saat atau gunakan repository publik."
-                    )
+                    return@withContext UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa. Silakan coba lagi nanti.")
                 }
                 if (responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@withContext UpdateStatus.Error(
-                        "Release tidak ditemukan pada repository $cleanOwner/$cleanRepo. Pastikan owner/repo benar dan repository dapat diakses publik."
-                    )
+                    return@withContext UpdateStatus.Error("Pembaruan belum tersedia.")
                 }
-                return@withContext UpdateStatus.Error("Gagal terhubung ke GitHub (HTTP $responseCode).")
+                return@withContext UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa.")
             }
 
             val responseText = connection.inputStream.bufferedReader().use { it.readText() }
@@ -116,7 +111,7 @@ class AppUpdater(private val context: Context) {
             }
 
             if (downloadUrl.isBlank()) {
-                return@withContext UpdateStatus.Error("Release $tagName ditemukan, tetapi file APK tidak tersedia.")
+                return@withContext UpdateStatus.Error("Pembaruan belum tersedia untuk versi ini.")
             }
 
             val cleanTagVersion = tagName.removePrefix("v").removePrefix("V").trim()
@@ -135,8 +130,8 @@ class AppUpdater(private val context: Context) {
             } else {
                 UpdateStatus.NoUpdateAvailable(currentVersion)
             }
-        } catch (e: Exception) {
-            UpdateStatus.Error("Gagal memeriksa pembaruan: ${e.localizedMessage ?: e.message}")
+        } catch (_: Exception) {
+            UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa.")
         }
     }
 

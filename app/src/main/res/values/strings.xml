@@ -315,10 +315,10 @@
     <string name="update_check_title">Pembaruan Aplikasi</string>
     <string name="update_check_subtitle">Periksa rilis terbaru dari GitHub</string>
     <string name="update_checking">Memeriksa pembaruan…</string>
-    <string name="update_available_title">Pembaruan Tersedia!</string>
-    <string name="update_no_updates">Aplikasi Anda sudah versi terbaru (%1$s).</string>
+    <string name="update_available_title">Pembaruan Tersedia</string>
+    <string name="update_no_updates">Aplikasi sudah versi terbaru (v%1$s).</string>
     <string name="update_current_version">Versi Saat Ini: %1$s</string>
-    <string name="update_new_version">Versi Terbaru: %1$s</string>
+    <string name="update_new_version">Update tersedia v%1$s.</string>
     <string name="update_download_install">Unduh &amp; Install</string>
     <string name="update_install_now">Install Sekarang</string>
     <string name="update_open_github">Buka di GitHub</string>
