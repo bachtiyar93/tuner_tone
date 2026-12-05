@@ -22,7 +22,7 @@
     <string name="nav_now_playing">Playing</string>
     <string name="nav_library">Library</string>
     <string name="nav_playlist">Playlist</string>
-    <string name="nav_friends">Listen Together</string>
+    <string name="nav_friends">Friends</string>
     <string name="nav_profile">Profile</string>
     <string name="nav_search">Search</string>
     <string name="search_title">Search music</string>
@@ -229,6 +229,7 @@
     <string name="listen_together">Listen Together</string>
     <string name="create_room">Create LAN room</string>
     <string name="join_room">Join room</string>
+    <string name="invite_to_listen">Invite to listen together</string>
     <string name="scan_room_qr">Scan room QR</string>
     <string name="room_payload">QR payload or room content</string>
     <string name="room_code">Room code: %1$s</string>

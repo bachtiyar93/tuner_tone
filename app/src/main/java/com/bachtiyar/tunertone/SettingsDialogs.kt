@@ -1750,13 +1750,65 @@ fun FriendsPage(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
+    }
+    val myName = preferences.getString("name", "").orEmpty().ifBlank { stringResource(R.string.profile_name) }
+    val myStatus = preferences.getString("status", "").orEmpty().ifBlank { stringResource(R.string.friend_not_listening) }
+    val listeningNow = if (state.currentTrackId != null && state.isPlaying) {
+        val currentTrack = state.tracks.firstOrNull { it.id == state.currentTrackId }
+        if (currentTrack != null) stringResource(R.string.friend_listening, currentTrack.title, currentTrack.artist)
+        else stringResource(R.string.friend_not_listening)
+    } else {
+        stringResource(R.string.friend_not_listening)
+    }
+    val friends = remember(myName, myStatus, listeningNow) {
+        listOf(
+            FriendEntry(myName, myStatus, listeningNow, ""),
+            FriendEntry("Alya", "Menikmati musik", "Lagu contoh — Artis contoh", "A"),
+            FriendEntry("Bima", "Sedang santai", "Tidak sedang memutar lagu", "B")
+        )
+    }
+    var selected by remember { mutableStateOf<FriendEntry?>(null) }
     var joinPayload by remember { mutableStateOf("") }
     var showScanner by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
+    var showJoinDialog by remember { mutableStateOf(false) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> showScanner = granted }
+    val openShareRoom: () -> Unit = {
+        if (state.sharedSession.role != SharedSessionRole.HOST) {
+            if (state.sharedSession.role == SharedSessionRole.GUEST) viewModel.stopSharedSession()
+            viewModel.startSharedSession()
+        }
+        showQr = true
+    }
+
+    selected?.let { friend ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text(friend.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(friend.status, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        friend.listening,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    selected = null
+                    openShareRoom()
+                }) { Text(stringResource(R.string.invite_to_listen)) }
+            },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.close)) } }
+        )
+    }
 
     if (showQr && state.sharedSession.qrPayload.isNotBlank()) {
         val bitmap = remember(state.sharedSession.qrPayload) {
@@ -1790,19 +1842,12 @@ fun FriendsPage(
         )
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(stringResource(R.string.listen_together), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-
-        Surface(modifier = Modifier.fillMaxWidth().neumorphic(24.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (state.sharedSession.role == SharedSessionRole.NONE) {
-                    Button(onClick = viewModel::startSharedSession, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.create_room))
-                    }
+    if (showJoinDialog) {
+        AlertDialog(
+            onDismissRequest = { showJoinDialog = false },
+            title = { Text(stringResource(R.string.join_room)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = {
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                         if (granted) showScanner = true else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -1813,20 +1858,55 @@ fun FriendsPage(
                         value = joinPayload,
                         onValueChange = { joinPayload = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.room_payload)) },
-                        singleLine = false
+                        label = { Text(stringResource(R.string.room_payload)) }
                     )
-                    OutlinedButton(onClick = { viewModel.joinSharedSession(joinPayload) }, enabled = joinPayload.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.join_room))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.joinSharedSession(joinPayload)
+                    showJoinDialog = false
+                }, enabled = joinPayload.isNotBlank()) { Text(stringResource(R.string.join_room)) }
+            },
+            dismissButton = { TextButton(onClick = { showJoinDialog = false }) { Text(stringResource(R.string.close)) } }
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.friends_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { showJoinDialog = true }) { Text("＋") }
+            TextButton(onClick = openShareRoom) { Text("⇪") }
+        }
+
+        if (state.sharedSession.role != SharedSessionRole.NONE) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val roleText = if (state.sharedSession.role == SharedSessionRole.HOST) {
+                        stringResource(R.string.host_room)
+                    } else {
+                        stringResource(R.string.guest_room)
                     }
-                } else {
-                    val roleText = if (state.sharedSession.role == SharedSessionRole.HOST) stringResource(R.string.host_room) else stringResource(R.string.guest_room)
-                    Text(roleText, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.room_code, state.sharedSession.roomCode), style = MaterialTheme.typography.bodyMedium)
+                    Text(roleText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.room_code, state.sharedSession.roomCode), style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.connected_peers, state.sharedSession.connectedPeers), style = MaterialTheme.typography.bodySmall)
-                    if (state.sharedSession.error.isNotBlank()) Text(state.sharedSession.error, color = MaterialTheme.colorScheme.error)
                     if (state.sharedSession.role == SharedSessionRole.HOST) {
-                        Button(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.show_room_qr)) }
+                        OutlinedButton(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.show_room_qr))
+                        }
                     }
                     OutlinedButton(onClick = viewModel::stopSharedSession, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.leave_room))
@@ -1835,11 +1915,32 @@ fun FriendsPage(
             }
         }
 
-        if (state.sharedSession.role == SharedSessionRole.GUEST) {
-            Surface(modifier = Modifier.fillMaxWidth().neumorphic(24.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.synced_guest), style = MaterialTheme.typography.titleSmall)
-                    Text(state.tracks.firstOrNull { it.id == state.currentTrackId }?.title ?: stringResource(R.string.waiting_for_host), style = MaterialTheme.typography.bodyMedium)
+        friends.forEachIndexed { index, friend ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                onClick = { selected = friend }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (index == 0) {
+                        ProfileAvatar(photoUri, Modifier.size(48.dp))
+                    } else {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                Text(friend.photoLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(friend.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(friend.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(friend.listening, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
