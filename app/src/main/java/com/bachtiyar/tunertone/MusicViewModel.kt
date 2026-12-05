@@ -78,13 +78,21 @@ data class MusicUiState(
     val metadataApplyTotal: Int = 0,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
     val githubRepo: String = "bachtiyar93/tuner_tone",
-    val showUpdateDialog: Boolean = false
+    val showUpdateDialog: Boolean = false,
+    val sharedSession: SharedSessionState = SharedSessionState()
 )
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val library = MusicLibrary(application)
     private val metadataScanner = MetadataScanner(application)
     private val appUpdater = AppUpdater(application)
+    private val sharedListening = SharedListeningManager(
+        application,
+        onStateChanged = { session ->
+            mutableState.value = mutableState.value.copy(sharedSession = session)
+        },
+        onControlReceived = ::handleSharedControl
+    )
     private val preferences =
         application.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val mutableState = kotlinx.coroutines.flow.MutableStateFlow(MusicUiState())
@@ -625,6 +633,82 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return successCount
     }
 
+    fun startSharedSession() {
+        val tracks = mutableState.value.tracks
+        sharedListening.registerTracks(tracks)
+        val session = sharedListening.startHost(tracks)
+        if (session.role == SharedSessionRole.HOST) {
+            broadcastSharedControl()
+        }
+    }
+
+    fun joinSharedSession(qrPayload: String) {
+        sharedListening.join(qrPayload)
+    }
+
+    fun stopSharedSession() = sharedListening.stop()
+
+    private fun broadcastSharedControl() {
+        if (mutableState.value.sharedSession.role != SharedSessionRole.HOST) return
+        val player = controller ?: return
+        val trackId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
+        sharedListening.broadcast(
+            SharedControl(trackId, player.currentPosition.coerceAtLeast(0L), player.isPlaying, System.currentTimeMillis())
+        )
+    }
+
+    private fun handleSharedControl(control: SharedControl) {
+        if (mutableState.value.sharedSession.role != SharedSessionRole.GUEST) return
+        viewModelScope.launch {
+            val session = mutableState.value.sharedSession
+            val track = withContext(Dispatchers.IO) {
+                fetchSharedTrack(session.hostAddress, session.httpPort, control.trackId)
+            }
+            if (track == null) {
+                mutableState.value = mutableState.value.copy(error = "Daftar lagu room tidak dapat dimuat")
+                return@launch
+            }
+            val player = controller ?: return@launch
+            val remote = sharedListening.remoteTrack(track)
+            if (player.currentMediaItem?.mediaId != remote.id.toString()) {
+                player.setMediaItem(remote.toMediaItem())
+                player.prepare()
+            }
+            val elapsed = (System.currentTimeMillis() - control.sentAtMs).coerceAtLeast(0L)
+            val target = control.positionMs + if (control.isPlaying) elapsed else 0L
+            if (kotlin.math.abs(player.currentPosition - target) > 1200L) {
+                player.seekTo(target)
+            }
+            if (control.isPlaying) playbackService?.playWithFadeIn() ?: player.play()
+            else playbackService?.pauseWithFadeOut() ?: player.pause()
+            mutableState.value = mutableState.value.copy(queueTracks = listOf(remote), currentTrackId = remote.id)
+        }
+    }
+
+    private fun fetchSharedTrack(address: String, httpPort: Int, trackId: Long): SharedTrack? {
+        return try {
+            val url = java.net.URL("http://$address:$httpPort/session")
+            val text = url.openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }.getInputStream().bufferedReader().use { it.readText() }
+            val array = org.json.JSONArray(text)
+            for (index in 0 until array.length()) {
+                val item = array.getJSONObject(index)
+                if (item.optLong("id") == trackId) {
+                    return SharedTrack(
+                        id = item.optLong("id"),
+                        title = item.optString("title", ""),
+                        artist = item.optString("artist", ""),
+                        album = item.optString("album", ""),
+                        durationMs = item.optLong("durationMs", 0L),
+                        streamUrl = item.optString("streamUrl", "")
+                    )
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun playTracks(queue: List<AudioTrack>, selectedIndex: Int, playlistId: String? = null) {
         val player = controller ?: return
         if (queue.isEmpty() || selectedIndex !in queue.indices) return
@@ -636,6 +720,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val queueIds = queue.joinToString(",") { it.id.toString() }
         preferences.edit().putString(KEY_QUEUE_IDS, queueIds).apply()
         persistPlayback()
+        broadcastSharedControl()
     }
 
     fun playQueueTrack(index: Int) {
@@ -650,6 +735,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         } else if (player.mediaItemCount > 0) {
             playbackService?.playWithFadeIn() ?: player.play()
         }
+        broadcastSharedControl()
     }
 
     fun skipToNext() {
@@ -657,6 +743,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (player.hasNextMediaItem()) {
                 playbackService?.skipWithFade(next = true) ?: player.seekToNextMediaItem()
                 persistPlayback()
+                broadcastSharedControl()
             }
         }
     }
@@ -668,12 +755,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 else player.seekTo(0L)
             }
             persistPlayback()
+            broadcastSharedControl()
         }
     }
 
     fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs.coerceAtLeast(0L))
         persistPlayback()
+        broadcastSharedControl()
     }
 
     fun refreshLibrary() = loadLibrary()
@@ -941,6 +1030,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         persistPlayback()
+        sharedListening.stop()
         super.onCleared()
         progressJob?.cancel()
         getApplication<Application>().contentResolver.unregisterContentObserver(libraryObserver)

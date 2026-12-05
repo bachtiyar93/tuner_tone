@@ -76,6 +76,22 @@ import androidx.compose.ui.draw.clip
 import java.util.Locale
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
+import androidx.compose.ui.graphics.asImageBitmap
 
 private data class FriendEntry(
     val name: String,
@@ -1727,75 +1743,151 @@ private fun ColorPickerSection(
 }
 
 @Composable
-fun FriendsPage(currentTrack: AudioTrack?, isPlaying: Boolean, photoUri: String?, modifier: Modifier = Modifier) {
+fun FriendsPage(
+    state: MusicUiState,
+    viewModel: MusicViewModel,
+    photoUri: String?,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
-    val preferences = remember(context) {
-        context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
-    }
-    val myName = preferences.getString("name", "").orEmpty().ifBlank { stringResource(R.string.profile_name) }
-    val myStatus = preferences.getString("status", "").orEmpty().ifBlank { stringResource(R.string.friend_not_listening) }
-    val listeningNow = if (currentTrack != null && isPlaying) {
-        stringResource(R.string.friend_listening, currentTrack.title, currentTrack.artist)
-    } else {
-        stringResource(R.string.friend_not_listening)
-    }
-    val friends = remember(myName, myStatus, listeningNow) {
-        listOf(
-            FriendEntry(myName, myStatus, listeningNow, ""),
-            FriendEntry("Alya", "Menikmati musik", "Lagu contoh — Artis contoh", "A"),
-            FriendEntry("Bima", "Sedang santai", "Tidak sedang memutar lagu", "B")
-        )
-    }
-    var selected by remember { mutableStateOf<FriendEntry?>(null) }
-    selected?.let { friend ->
+    var joinPayload by remember { mutableStateOf("") }
+    var showScanner by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> showScanner = granted }
+
+    if (showQr && state.sharedSession.qrPayload.isNotBlank()) {
+        val bitmap = remember(state.sharedSession.qrPayload) {
+            createQrBitmap(state.sharedSession.qrPayload, 720)
+        }
         AlertDialog(
-            onDismissRequest = { selected = null },
-            title = { Text(friend.name) },
+            onDismissRequest = { showQr = false },
+            title = { Text(stringResource(R.string.share_room)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(friend.status, style = MaterialTheme.typography.bodyMedium)
-                    Text(friend.listening, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Image(bitmap = bitmap.asImageBitmap(), contentDescription = stringResource(R.string.share_room), modifier = Modifier.size(260.dp))
+                    Text(stringResource(R.string.room_code, state.sharedSession.roomCode), style = MaterialTheme.typography.titleMedium)
+                    Text(state.sharedSession.hostAddress, style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.close)) } }
+            confirmButton = { TextButton(onClick = { showQr = false }) { Text(stringResource(R.string.close)) } }
         )
     }
+
+    if (showScanner) {
+        AlertDialog(
+            onDismissRequest = { showScanner = false },
+            title = { Text(stringResource(R.string.scan_room_qr)) },
+            text = {
+                QrScanner(modifier = Modifier.fillMaxWidth().height(360.dp)) { payload ->
+                    showScanner = false
+                    viewModel.joinSharedSession(payload)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showScanner = false }) { Text(stringResource(R.string.close)) } }
+        )
+    }
+
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        friends.forEachIndexed { index, friend ->
-            Surface(
-                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surface,
-                onClick = { selected = friend }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (index == 0) {
-                        ProfileAvatar(photoUri, Modifier.size(48.dp))
-                    } else {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
-                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                Text(friend.photoLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            }
-                        }
+        Text(stringResource(R.string.listen_together), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+
+        Surface(modifier = Modifier.fillMaxWidth().neumorphic(24.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.sharedSession.role == SharedSessionRole.NONE) {
+                    Button(onClick = viewModel::startSharedSession, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.create_room))
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text(friend.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(friend.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(friend.listening, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        if (granted) showScanner = true else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.scan_room_qr))
+                    }
+                    OutlinedTextField(
+                        value = joinPayload,
+                        onValueChange = { joinPayload = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.room_payload)) },
+                        singleLine = false
+                    )
+                    OutlinedButton(onClick = { viewModel.joinSharedSession(joinPayload) }, enabled = joinPayload.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.join_room))
+                    }
+                } else {
+                    val roleText = if (state.sharedSession.role == SharedSessionRole.HOST) stringResource(R.string.host_room) else stringResource(R.string.guest_room)
+                    Text(roleText, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.room_code, state.sharedSession.roomCode), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.connected_peers, state.sharedSession.connectedPeers), style = MaterialTheme.typography.bodySmall)
+                    if (state.sharedSession.error.isNotBlank()) Text(state.sharedSession.error, color = MaterialTheme.colorScheme.error)
+                    if (state.sharedSession.role == SharedSessionRole.HOST) {
+                        Button(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.show_room_qr)) }
+                    }
+                    OutlinedButton(onClick = viewModel::stopSharedSession, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.leave_room))
                     }
                 }
             }
         }
+
+        if (state.sharedSession.role == SharedSessionRole.GUEST) {
+            Surface(modifier = Modifier.fillMaxWidth().neumorphic(24.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.synced_guest), style = MaterialTheme.typography.titleSmall)
+                    Text(state.tracks.firstOrNull { it.id == state.currentTrackId }?.title ?: stringResource(R.string.waiting_for_host), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
     }
+}
+
+private fun createQrBitmap(payload: String, size: Int): android.graphics.Bitmap {
+    val matrix = MultiFormatWriter().encode(payload, BarcodeFormat.QR_CODE, size, size)
+    val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    for (y in 0 until size) {
+        for (x in 0 until size) bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+    }
+    return bitmap
+}
+
+@Composable
+private fun QrScanner(modifier: Modifier, onPayload: (String) -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    AndroidView(modifier = modifier, factory = { context ->
+        val previewView = PreviewView(context)
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        cameraProviderFuture.addListener({
+            val cameraProvider = cameraProviderFuture.get()
+            val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+            val scanner = BarcodeScanning.getClient()
+            var handled = false
+            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            analysis.setAnalyzer(ContextCompat.getMainExecutor(context)) { imageProxy ->
+                val mediaImage = imageProxy.image
+                if (!handled && mediaImage != null) {
+                    val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                    scanner.process(image).addOnSuccessListener { barcodes ->
+                        barcodes.firstOrNull()?.rawValue?.takeIf { it.startsWith("tttone://listen") }?.let { payload ->
+                            handled = true
+                            onPayload(payload)
+                        }
+                    }.addOnCompleteListener { imageProxy.close() }
+                } else {
+                    imageProxy.close()
+                }
+            }
+            runCatching {
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            }
+        }, ContextCompat.getMainExecutor(context))
+        previewView
+    })
 }
 
 @Composable

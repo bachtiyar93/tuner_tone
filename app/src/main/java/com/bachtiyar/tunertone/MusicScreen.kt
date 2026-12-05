@@ -498,8 +498,8 @@ fun MusicScreen(
                 }
             } else if (page == "friends") {
                 FriendsPage(
-                    currentTrack = state.tracks.firstOrNull { it.id == state.currentTrackId },
-                    isPlaying = state.isPlaying,
+                    state = state,
+                    viewModel = viewModel,
                     photoUri = photoUri,
                     modifier = Modifier.padding(innerPadding)
                 )
