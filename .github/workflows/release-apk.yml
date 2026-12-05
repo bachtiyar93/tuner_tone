@@ -40,22 +40,24 @@ jobs:
       - name: Build release APK
         run: ./gradlew :app:assembleRelease
 
-      - name: Find built APK
-        id: find_apk
+      - name: List built APK files
         run: |
-          APK_PATH="$(find app/build/outputs/apk -type f -name '*release*.apk' | head -n 1)"
-          if [ -z "$APK_PATH" ]; then
-            echo "Release APK not found."
+          find app/build/outputs/apk -type f -name '*.apk' || true
+
+      - name: Validate release APK exists
+        run: |
+          APK_COUNT="$(find app/build/outputs/apk -type f -name '*release*.apk' | wc -l)"
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "No release APK was generated."
             find app/build/outputs -type f || true
             exit 1
           fi
-          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-apk
-          path: ${{ steps.find_apk.outputs.path }}
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
       - name: Resolve release tag
@@ -68,9 +70,12 @@ jobs:
           fi
 
       - name: Upload APK to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: svenstaro/upload-release-action@v2
         with:
-          tag_name: ${{ steps.release_tag.outputs.value }}
-          target_commitish: ${{ github.sha }}
-          files: ${{ steps.find_apk.outputs.path }}
-          generate_release_notes: true
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ steps.release_tag.outputs.value }}
+          file: app/build/outputs/apk/**/*.apk
+          file_glob: true
+          overwrite: true
+          release_name: ${{ steps.release_tag.outputs.value }}
+          body: Automated APK release from GitHub Actions.
