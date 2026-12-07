@@ -49,13 +49,22 @@ jobs:
       - name: Grant execute permission for Gradle wrapper
         run: chmod +x gradlew
 
+      - name: Resolve release tag
+        id: release_tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build signed release APK
         env:
           RELEASE_STORE_FILE: ${{ github.workspace }}/release.jks
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease -PRELEASE_TAG="${{ steps.release_tag.outputs.value }}" --stacktrace
 
       - name: List and verify signed APK files
         run: |
@@ -65,7 +74,7 @@ jobs:
             "$APKSIGNER" verify --verbose "$APK"
           done
 
-      - name: Validate release APK exists
+      - name: Validate release APK exists and matches tag version
         run: |
           APK_COUNT="$(find app/build/outputs/apk -type f -name '*release*.apk' | wc -l)"
           if [ "$APK_COUNT" -eq 0 ]; then
@@ -73,6 +82,18 @@ jobs:
             find app/build/outputs -type f || true
             exit 1
           fi
+          EXPECTED_VERSION="${{ steps.release_tag.outputs.value }}"
+          EXPECTED_VERSION="${EXPECTED_VERSION#v}"
+          EXPECTED_VERSION="${EXPECTED_VERSION#V}"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -n 1)
+          for APK in $(find app/build/outputs/apk -type f -name '*release*.apk'); do
+            ACTUAL_VERSION=$("$AAPT2" dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+            echo "APK=$APK versionName=$ACTUAL_VERSION expected=$EXPECTED_VERSION"
+            if [ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]; then
+              echo "Version mismatch between tag ($EXPECTED_VERSION) and APK ($ACTUAL_VERSION)"
+              exit 1
+            fi
+          done
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
@@ -80,15 +101,6 @@ jobs:
           name: release-apk
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
-
-      - name: Resolve release tag
-        id: release_tag
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Upload APK to GitHub Release
         uses: svenstaro/upload-release-action@v2
@@ -99,4 +111,4 @@ jobs:
           file_glob: true
           overwrite: true
           release_name: ${{ steps.release_tag.outputs.value }}
-          body: Automated APK release from GitHub Actions.
+          body: Automated APK release.

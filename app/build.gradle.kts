@@ -22,15 +22,38 @@ val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
             it.contains("publishGithubRelease", ignoreCase = true)
 }
 
+val releaseTagInput = (providers.gradleProperty("RELEASE_TAG").orNull
+    ?: System.getenv("RELEASE_TAG"))
+    ?.trim()
+    ?.removePrefix("v")
+    ?.removePrefix("V")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+
 var currentVersionCode = (versionProps["VERSION_CODE"] as? String)?.toIntOrNull() ?: 1
 var currentVersionName = (versionProps["VERSION_NAME"] as? String) ?: "1.0.0"
 
-if (isReleaseBuildRequested) {
-    currentVersionCode += 1
+fun computeSemanticVersionCode(versionName: String): Int {
+    val parts = versionName.split(Regex("[^0-9]+"))
+        .filter { it.isNotBlank() }
+        .mapNotNull { it.toIntOrNull() }
+    val major = parts.getOrElse(0) { 1 }
+    val minor = parts.getOrElse(1) { 0 }
+    val patch = parts.getOrElse(2) { 0 }
+    return major * 10000 + minor * 100 + patch
+}
+
+if (releaseTagInput != null) {
+    // CI / tagged build: strictly synchronize APK versionName and versionCode with the release tag
+    currentVersionName = releaseTagInput
+    currentVersionCode = maxOf(currentVersionCode, computeSemanticVersionCode(currentVersionName))
+} else if (isReleaseBuildRequested) {
+    // Local manual release build: auto-increment patch and keep versionCode monotonic
     val parts = currentVersionName.split(".").mapNotNull { it.toIntOrNull() }.toMutableList()
     while (parts.size < 3) { parts.add(0) }
     parts[2] += 1
     currentVersionName = parts.joinToString(".")
+    currentVersionCode = maxOf(currentVersionCode + 1, computeSemanticVersionCode(currentVersionName))
     versionProps["VERSION_CODE"] = currentVersionCode.toString()
     versionProps["VERSION_NAME"] = currentVersionName
     versionPropsFile.outputStream().use { versionProps.store(it, "Auto-incremented build version") }

@@ -11,6 +11,7 @@
     <string name="sort_title">Judul</string>
     <string name="sort_artist">Artis</string>
     <string name="sort_album">Album</string>
+    <string name="sort_genre">Genre</string>
     <string name="songs">Lagu</string>
     <string name="albums">Album</string>
     <string name="artists">Artis</string>
@@ -31,6 +32,8 @@
     <string name="search_all">Semua</string>
     <string name="genre">Genre</string>
     <string name="all_genres">Semua genre</string>
+    <string name="genre_unknown">Tanpa genre</string>
+    <string name="genre_filter_label">Genre: %1$s</string>
     <string name="genre_unavailable">Genre tidak tersedia untuk lagu di pustaka ini atau tidak didukung perangkat.</string>
     <string name="minimize_player">Minimalkan player</string>
     <string name="liked_playlist_empty">Belum ada lagu disukai yang sesuai. Sukai lagu di pustaka untuk menambahkannya ke playlist ini.</string>
@@ -213,7 +216,9 @@
     <string name="profile_name">Nama profil</string>
     <string name="profile_status">Status Anda</string>
     <string name="profile_edit_card">Edit profil</string>
+    <string name="profile_tap_to_edit">Tap profil untuk edit nama, status, dan foto</string>
     <string name="profile_privacy_settings">Pengaturan privasi</string>
+    <string name="profile_privacy_settings_subtitle">Mode privat dan aktivitas mendengarkan</string>
     <string name="profile_private_mode">Mode profil privat</string>
     <string name="profile_hide_listening">Sembunyikan aktivitas mendengarkan</string>
     <string name="profile_listening_hidden">Aktivitas mendengarkan disembunyikan.</string>
@@ -222,6 +227,8 @@
     <string name="profile_theme_settings">Kustomisasi tema</string>
     <string name="profile_theme_settings_subtitle">Warna, font, bentuk, dan bayangan</string>
     <string name="profile_appearance_settings">Pengaturan tampilan</string>
+    <string name="profile_appearance_settings_subtitle">Play Now, mode tema, preset, dan JSON</string>
+    <string name="theme_backup_title">Cadangkan &amp; bagikan tema</string>
     <string name="friends_title">Daftar teman</string>
     <string name="your_listening">Yang Anda dengarkan (hanya di perangkat ini)</string>
     <string name="friend_listening">%1$s — %2$s</string>
@@ -328,7 +335,7 @@
 
     <!-- Update & Release -->
     <string name="update_check_title">Pembaruan Aplikasi</string>
-    <string name="update_check_subtitle">Periksa rilis terbaru dari GitHub</string>
+    <string name="update_check_subtitle">Periksa pembaruan versi terbaru</string>
     <string name="update_checking">Memeriksa pembaruan…</string>
     <string name="update_available_title">Pembaruan Tersedia</string>
     <string name="update_no_updates">Aplikasi sudah versi terbaru (v%1$s).</string>
@@ -336,14 +343,11 @@
     <string name="update_new_version">Update tersedia v%1$s.</string>
     <string name="update_download_install">Unduh &amp; Install</string>
     <string name="update_install_now">Install Sekarang</string>
-    <string name="update_open_github">Buka di GitHub</string>
+    <string name="update_ready_to_install">APK pembaruan (%1$s) siap diinstal.</string>
     <string name="update_downloading">Mengunduh pembaruan… (%1$d%%)</string>
     <string name="update_permission_required">Izin Instalasi Diperlukan</string>
     <string name="update_permission_msg">Aplikasi memerlukan izin untuk menginstal APK dari sumber tidak dikenal. Silakan aktifkan izin di Pengaturan.</string>
     <string name="update_open_settings">Buka Pengaturan</string>
-    <string name="update_repo_setting">Repository GitHub</string>
-    <string name="update_repo_subtitle">Repo tempat mencari rilis APK</string>
-    <string name="update_repo_placeholder">owner/repository (contoh: bachtiyar93/tuner_tone)</string>
-    <string name="update_notes_title">Catatan Rilis:</string>
+    <string name="retry">Coba Lagi</string>
     <string name="update_file_size">Ukuran File: %1$s</string>
 </resources>

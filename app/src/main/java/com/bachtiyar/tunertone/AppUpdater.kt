@@ -18,8 +18,6 @@ data class ReleaseInfo(
     val tagName: String,
     val versionName: String,
     val downloadUrl: String,
-    val releaseNotes: String,
-    val htmlUrl: String,
     val fileSize: Long,
     val publishedAt: String
 )
@@ -57,16 +55,10 @@ class AppUpdater(private val context: Context) {
         }
     }
 
-    suspend fun checkForUpdate(repoOwner: String, repoName: String): UpdateStatus = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(): UpdateStatus = withContext(Dispatchers.IO) {
         val currentVersion = getCurrentVersionName()
         try {
-            val cleanOwner = repoOwner.trim().removePrefix("/").removeSuffix("/")
-            val cleanRepo = repoName.trim().removePrefix("/").removeSuffix("/")
-            if (cleanOwner.isBlank() || cleanRepo.isBlank()) {
-                return@withContext UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa.")
-            }
-
-            val apiUrl = "https://api.github.com/repos/$cleanOwner/$cleanRepo/releases/latest"
+            val apiUrl = "https://api.github.com/repos/$UPDATE_SOURCE_OWNER/$UPDATE_SOURCE_REPO/releases/latest"
             val url = URL(apiUrl)
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
@@ -90,8 +82,6 @@ class AppUpdater(private val context: Context) {
             val json = JSONObject(responseText)
 
             val tagName = json.optString("tag_name", "").trim()
-            val htmlUrl = json.optString("html_url", "")
-            val body = json.optString("body", "Tidak ada catatan rilis.")
             val publishedAt = json.optString("published_at", "")
 
             val assetsArray = json.optJSONArray("assets")
@@ -119,8 +109,6 @@ class AppUpdater(private val context: Context) {
                 tagName = tagName,
                 versionName = cleanTagVersion,
                 downloadUrl = downloadUrl,
-                releaseNotes = body,
-                htmlUrl = htmlUrl,
                 fileSize = fileSize,
                 publishedAt = publishedAt
             )
@@ -256,6 +244,9 @@ class AppUpdater(private val context: Context) {
     }
 
     companion object {
+        private const val UPDATE_SOURCE_OWNER = "bachtiyar93"
+        private const val UPDATE_SOURCE_REPO = "tuner_tone"
+
         fun isNewerVersion(targetVersion: String, currentVersion: String): Boolean {
             val targetParts = parseVersionParts(targetVersion)
             val currentParts = parseVersionParts(currentVersion)

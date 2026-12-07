@@ -11,6 +11,7 @@
     <string name="sort_title">Title</string>
     <string name="sort_artist">Artist</string>
     <string name="sort_album">Album</string>
+    <string name="sort_genre">Genre</string>
     <string name="songs">Songs</string>
     <string name="albums">Albums</string>
     <string name="artists">Artists</string>
@@ -31,6 +32,8 @@
     <string name="search_all">All</string>
     <string name="genre">Genre</string>
     <string name="all_genres">All genres</string>
+    <string name="genre_unknown">Unknown genre</string>
+    <string name="genre_filter_label">Genre: %1$s</string>
     <string name="genre_unavailable">Genres are unavailable for this library or not supported by this device.</string>
     <string name="minimize_player">Minimize player</string>
     <string name="liked_playlist_empty">No matching liked songs yet. Like a song in your library to add it to this playlist.</string>
@@ -213,7 +216,9 @@
     <string name="profile_name">Profile name</string>
     <string name="profile_status">Your status</string>
     <string name="profile_edit_card">Edit profile</string>
+    <string name="profile_tap_to_edit">Tap profile to edit name, status, and photo</string>
     <string name="profile_privacy_settings">Privacy settings</string>
+    <string name="profile_privacy_settings_subtitle">Private mode and listening activity</string>
     <string name="profile_private_mode">Private profile mode</string>
     <string name="profile_hide_listening">Hide listening activity</string>
     <string name="profile_listening_hidden">Listening activity is hidden.</string>
@@ -222,6 +227,8 @@
     <string name="profile_theme_settings">Theme customization</string>
     <string name="profile_theme_settings_subtitle">Colors, fonts, shapes, and shadows</string>
     <string name="profile_appearance_settings">Appearance settings</string>
+    <string name="profile_appearance_settings_subtitle">Play Now, theme mode, presets, and JSON</string>
+    <string name="theme_backup_title">Backup &amp; share theme</string>
     <string name="friends_title">Friends list</string>
     <string name="your_listening">Your listening activity (only on this device)</string>
     <string name="friend_listening">%1$s — %2$s</string>
@@ -328,7 +335,7 @@
 
     <!-- Update & Release -->
     <string name="update_check_title">App Update</string>
-    <string name="update_check_subtitle">Check for latest release from GitHub</string>
+    <string name="update_check_subtitle">Check for the latest app version</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_available_title">Update Available</string>
     <string name="update_no_updates">Your app is already up to date (v%1$s).</string>
@@ -336,14 +343,11 @@
     <string name="update_new_version">Update available v%1$s.</string>
     <string name="update_download_install">Download &amp; Install</string>
     <string name="update_install_now">Install Now</string>
-    <string name="update_open_github">Open in GitHub</string>
+    <string name="update_ready_to_install">Update APK (%1$s) is ready to install.</string>
     <string name="update_downloading">Downloading update… (%1$d%%)</string>
     <string name="update_permission_required">Installation Permission Required</string>
     <string name="update_permission_msg">The app needs permission to install APKs from unknown sources. Please enable the permission in Settings.</string>
     <string name="update_open_settings">Open Settings</string>
-    <string name="update_repo_setting">GitHub Repository</string>
-    <string name="update_repo_subtitle">Repository to search for APK releases</string>
-    <string name="update_repo_placeholder">owner/repository (e.g. bachtiyar93/tuner_tone)</string>
-    <string name="update_notes_title">Release Notes:</string>
+    <string name="retry">Retry</string>
     <string name="update_file_size">File Size: %1$s</string>
 </resources>

@@ -374,7 +374,10 @@ fun TunerToneTheme(
             }
         }
     }
-    CompositionLocalProvider(LocalThemeRuntimeTokens provides runtimeTokens) {
+    CompositionLocalProvider(
+        LocalThemeRuntimeTokens provides runtimeTokens,
+        androidx.compose.material3.LocalContentColor provides palette.onBackground
+    ) {
         MaterialTheme(
             colorScheme = palette,
             typography = typography,

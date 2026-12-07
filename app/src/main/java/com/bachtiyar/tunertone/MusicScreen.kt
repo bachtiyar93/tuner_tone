@@ -449,6 +449,7 @@ fun MusicScreen(
         } else Scaffold(
             modifier = Modifier.fillMaxSize().background(tunerBackground()),
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             bottomBar = {
                 Column(modifier = Modifier.navigationBarsPadding()) {
                     if (page != "player" && state.currentTrackId != null) {
@@ -488,8 +489,6 @@ fun MusicScreen(
                         onExportTheme = viewModel::exportThemeCustomization,
                         onImportTheme = viewModel::importThemeCustomization,
                         onCheckUpdate = viewModel::checkForUpdates,
-                        githubRepo = state.githubRepo,
-                        onGithubRepoChanged = viewModel::setGithubRepo,
                         photoUri = photoUri,
                         onPhotoChanged = {
                             photoUri = it
@@ -535,12 +534,33 @@ fun MusicScreen(
                     modifier = Modifier.padding(innerPadding)
                 )
             } else {
-                val visibleTracks = remember(state.tracks, state.sortMode) {
-                    val matching = state.tracks
+                val availableGenres = remember(state.tracks) {
+                    state.tracks.mapNotNull { it.genre?.trim()?.takeIf(String::isNotEmpty) }
+                        .distinct()
+                        .sortedBy { it.lowercase() }
+                }
+                LaunchedEffect(availableGenres, state.selectedGenre) {
+                    if (state.selectedGenre != null && state.selectedGenre !in availableGenres) {
+                        viewModel.setSelectedGenre(null)
+                    }
+                }
+                val visibleTracks = remember(state.tracks, state.sortMode, state.selectedGenre) {
+                    val matching = if (state.selectedGenre == null) {
+                        state.tracks
+                    } else {
+                        state.tracks.filter {
+                            it.genre?.trim()?.equals(state.selectedGenre, ignoreCase = true) == true
+                        }
+                    }
                     when (state.sortMode) {
                         SortMode.TITLE -> matching.sortedBy { it.title.lowercase() }
                         SortMode.ARTIST -> matching.sortedBy { it.artist.lowercase() }
                         SortMode.ALBUM -> matching.sortedBy { it.album.lowercase() }
+                        SortMode.GENRE -> matching.sortedWith(
+                            compareBy<AudioTrack> { it.genre.isNullOrBlank() }
+                                .thenBy { it.genre.orEmpty().lowercase() }
+                                .thenBy { it.title.lowercase() }
+                        )
                     }
                 }
 
@@ -553,6 +573,7 @@ fun MusicScreen(
                     LibraryHeader(
                         viewModel = viewModel,
                         state = state,
+                        availableGenres = availableGenres,
                         showLibraryControls = page == "library"
                     )
                     if (page != "playlist") LibraryTabs(state.selectedTab, viewModel::setSelectedTab)
@@ -671,6 +692,7 @@ private fun PermissionPrompt(
 private fun LibraryHeader(
     viewModel: MusicViewModel,
     state: MusicUiState,
+    availableGenres: List<String>,
     showLibraryControls: Boolean
 ) {
     Row(
@@ -720,6 +742,7 @@ private fun LibraryHeader(
             SortMode.TITLE -> R.string.sort_title
             SortMode.ARTIST -> R.string.sort_artist
             SortMode.ALBUM -> R.string.sort_album
+            SortMode.GENRE -> R.string.sort_genre
         }
         FilterChip(
             selected = false,
@@ -729,6 +752,48 @@ private fun LibraryHeader(
             },
             label = { Text(stringResource(R.string.sort_by) + ": " + stringResource(sortLabel)) }
         )
+        var genreMenuExpanded by remember { mutableStateOf(false) }
+        Box {
+            FilterChip(
+                selected = state.selectedGenre != null,
+                onClick = { genreMenuExpanded = true },
+                label = {
+                    Text(
+                        if (state.selectedGenre != null) {
+                            stringResource(R.string.genre_filter_label, state.selectedGenre)
+                        } else {
+                            stringResource(R.string.genre)
+                        }
+                    )
+                }
+            )
+            DropdownMenu(expanded = genreMenuExpanded, onDismissRequest = { genreMenuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.all_genres)) },
+                    onClick = {
+                        viewModel.setSelectedGenre(null)
+                        genreMenuExpanded = false
+                    }
+                )
+                if (availableGenres.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.genre_unavailable)) },
+                        enabled = false,
+                        onClick = {}
+                    )
+                } else {
+                    availableGenres.forEach { genreName ->
+                        DropdownMenuItem(
+                            text = { Text(genreName) },
+                            onClick = {
+                                viewModel.setSelectedGenre(genreName)
+                                genreMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -744,6 +809,7 @@ private fun LibraryTabs(selectedTab: LibraryTab, onSelect: (LibraryTab) -> Unit)
                 LibraryTab.SONGS -> R.string.songs
                 LibraryTab.ALBUMS -> R.string.albums
                 LibraryTab.ARTISTS -> R.string.artists
+                LibraryTab.GENRES -> R.string.genre
             }
             FilterChip(
                 selected = tab == selectedTab,
@@ -774,6 +840,7 @@ private fun LibraryContent(
         )
         return
     }
+    val unknownGenreLabel = stringResource(R.string.genre_unknown)
     when (selectedTab) {
         LibraryTab.SONGS -> LazyColumn(
             modifier = modifier,
@@ -800,6 +867,12 @@ private fun LibraryContent(
             modifier = modifier,
             tracks = tracks,
             groupBy = AudioTrack::artist,
+            onClick = onPlayGroup
+        )
+        LibraryTab.GENRES -> GroupedLibrary(
+            modifier = modifier,
+            tracks = tracks,
+            groupBy = { it.genre?.trim()?.takeIf(String::isNotEmpty) ?: unknownGenreLabel },
             onClick = onPlayGroup
         )
     }

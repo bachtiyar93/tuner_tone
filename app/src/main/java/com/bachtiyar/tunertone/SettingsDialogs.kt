@@ -2,8 +2,8 @@ package com.bachtiyar.tunertone
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +69,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
@@ -104,12 +107,18 @@ private data class FriendEntry(
 fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         modifier = Modifier.fillMaxSize().background(tunerBackground()),
-        containerColor = Color.Transparent
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("‹", fontSize = 32.sp) }
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
             content()
         }
@@ -118,27 +127,40 @@ fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable () -> U
 
 @Composable
 private fun SettingsDestination(symbol: String, title: String, subtitle: String, onClick: () -> Unit) {
+    val cardRadius = LocalThemeRuntimeTokens.current.cardCornerRadius
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant
+        modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+        shape = RoundedCornerShape(cardRadius),
+        color = MaterialTheme.colorScheme.surface
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
                 Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Text(symbol, color = MaterialTheme.colorScheme.primary, fontSize = 23.sp)
+                    Text(symbol, color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text("›", style = MaterialTheme.typography.headlineSmall)
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -160,9 +182,7 @@ fun ProfileDialog(
     onThemeCustomization: (ThemeCustomization) -> Unit = {},
     onExportTheme: () -> String = { "" },
     onImportTheme: (String) -> ThemeImportResult = { ThemeImportResult(ThemeCustomization(), false) },
-    onCheckUpdate: () -> Unit = {},
-    githubRepo: String = "bachtiyar93/tuner_tone",
-    onGithubRepoChanged: (String) -> Unit = {}
+    onCheckUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val preferences = remember(context) {
@@ -174,6 +194,8 @@ fun ProfileDialog(
     var hideListening by remember { mutableStateOf(preferences.getBoolean("privacy_hide_listening", false)) }
     var photoError by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
+    var showPrivacySettings by remember { mutableStateOf(false) }
+    var showAppearanceSettings by remember { mutableStateOf(false) }
     val writeThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
@@ -218,6 +240,7 @@ fun ProfileDialog(
     }
 
     if (showProfileEditor) {
+        BackHandler { showProfileEditor = false }
         ProfileEditPage(
             photoUri = photoUri,
             name = name,
@@ -237,94 +260,154 @@ fun ProfileDialog(
         return
     }
 
+    if (showPrivacySettings) {
+        BackHandler { showPrivacySettings = false }
+        PrivacySettingsPage(
+            isPrivate = isPrivate,
+            onPrivateChange = {
+                isPrivate = it
+                preferences.edit().putBoolean("privacy_private_profile", it).apply()
+            },
+            hideListening = hideListening,
+            onHideListeningChange = {
+                hideListening = it
+                preferences.edit().putBoolean("privacy_hide_listening", it).apply()
+            },
+            onBack = { showPrivacySettings = false }
+        )
+        return
+    }
+
+    if (showAppearanceSettings) {
+        BackHandler { showAppearanceSettings = false }
+        AppearanceSettingsPage(
+            playerSwipeEnabled = playerSwipeEnabled,
+            onPlayerSwipeEnabled = onPlayerSwipeEnabled,
+            playerMode = playerMode,
+            onPlayerMode = onPlayerMode,
+            themeMode = themeMode,
+            onThemeMode = onThemeMode,
+            themeCustomization = themeCustomization,
+            onThemeCustomization = onThemeCustomization,
+            onOpenThemeCustomization = {
+                showAppearanceSettings = false
+                onTheme()
+            },
+            onExportTheme = { writeThemeLauncher.launch("tunertone-theme.json") },
+            onImportTheme = { importThemeLauncher.launch(arrayOf("application/json", "text/plain")) },
+            onBack = { showAppearanceSettings = false }
+        )
+        return
+    }
+
+    val cardRadius = LocalThemeRuntimeTokens.current.cardCornerRadius
+    val cardShape = RoundedCornerShape(cardRadius)
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.nav_profile),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
         Surface(
             onClick = { showProfileEditor = true },
-            shape = MaterialTheme.shapes.large,
+            shape = cardShape,
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().neumorphic(24.dp)
+            modifier = Modifier.fillMaxWidth().neumorphic(cardRadius)
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ProfileAvatar(photoUri, Modifier.size(64.dp))
-                Column(Modifier.weight(1f)) {
+                ProfileAvatar(photoUri, Modifier.size(60.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         name.ifBlank { stringResource(R.string.profile_name) },
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         status.ifBlank { stringResource(R.string.friend_not_listening) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        stringResource(R.string.profile_tap_to_edit),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (photoError) Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
+        Surface(
+            modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+            shape = cardShape,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        stringResource(R.string.your_listening),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (currentTrack != null && isPlaying && !hideListening) {
+                            stringResource(R.string.friend_listening, currentTrack.title, currentTrack.artist)
+                        } else if (hideListening) {
+                            stringResource(R.string.profile_listening_hidden)
+                        } else {
+                            stringResource(R.string.friend_not_listening)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (currentTrack != null && isPlaying && !hideListening) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
-        Text(
-            "Tap profil untuk edit nama, status, dan foto",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SettingsDestination(
+            symbol = "◉",
+            title = stringResource(R.string.profile_privacy_settings),
+            subtitle = stringResource(R.string.profile_privacy_settings_subtitle),
+            onClick = { showPrivacySettings = true }
         )
-        if (photoError) Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
-        Surface(
-            modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.your_listening), fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (currentTrack != null && isPlaying && !hideListening) {
-                        stringResource(R.string.friend_listening, currentTrack.title, currentTrack.artist)
-                    } else if (hideListening) {
-                        stringResource(R.string.profile_listening_hidden)
-                    } else {
-                        stringResource(R.string.friend_not_listening)
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.profile_privacy_settings), fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.profile_private_mode), modifier = Modifier.weight(1f))
-                    Switch(checked = isPrivate, onCheckedChange = {
-                        isPrivate = it
-                        preferences.edit().putBoolean("privacy_private_profile", it).apply()
-                    })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.profile_hide_listening), modifier = Modifier.weight(1f))
-                    Switch(checked = hideListening, onCheckedChange = {
-                        hideListening = it
-                        preferences.edit().putBoolean("privacy_hide_listening", it).apply()
-                    })
-                }
-            }
-        }
         SettingsDestination(
             symbol = "≋",
             title = stringResource(R.string.profile_music_settings),
@@ -336,6 +419,12 @@ fun ProfileDialog(
             title = stringResource(R.string.metadata_autofix_title),
             subtitle = stringResource(R.string.metadata_autofix_subtitle),
             onClick = onMetadataAutoFix
+        )
+        SettingsDestination(
+            symbol = "▤",
+            title = stringResource(R.string.profile_appearance_settings),
+            subtitle = stringResource(R.string.profile_appearance_settings_subtitle),
+            onClick = { showAppearanceSettings = true }
         )
         SettingsDestination(
             symbol = "✦",
@@ -350,123 +439,233 @@ fun ProfileDialog(
             onClick = onCheckUpdate
         )
         Surface(
-            modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface
+            modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+            shape = cardShape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.profile_appearance_settings), fontWeight = FontWeight.SemiBold)
-                Button(
-                    onClick = onTheme,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Text(stringResource(R.string.profile_theme_settings))
+            Text(
+                stringResource(R.string.dummy_profile_notice),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrivacySettingsPage(
+    isPrivate: Boolean,
+    onPrivateChange: (Boolean) -> Unit,
+    hideListening: Boolean,
+    onHideListeningChange: (Boolean) -> Unit,
+    onBack: () -> Unit
+) {
+    val cardRadius = LocalThemeRuntimeTokens.current.cardCornerRadius
+    val cardShape = RoundedCornerShape(cardRadius)
+    SettingsPage(title = stringResource(R.string.profile_privacy_settings), onBack = onBack) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.profile_privacy_settings), fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.profile_private_mode), modifier = Modifier.weight(1f))
+                        Switch(checked = isPrivate, onCheckedChange = onPrivateChange)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.profile_hide_listening), modifier = Modifier.weight(1f))
+                        Switch(checked = hideListening, onCheckedChange = onHideListeningChange)
+                    }
                 }
-                Text(stringResource(R.string.player_swipe_setting), style = MaterialTheme.typography.titleSmall)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.player_swipe_enable), modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = playerSwipeEnabled,
-                        onCheckedChange = onPlayerSwipeEnabled
-                    )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+            ) {
+                Text(
+                    stringResource(R.string.dummy_profile_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettingsPage(
+    playerSwipeEnabled: Boolean,
+    onPlayerSwipeEnabled: (Boolean) -> Unit,
+    playerMode: PlayerMode,
+    onPlayerMode: (PlayerMode) -> Unit,
+    themeMode: ThemeMode,
+    onThemeMode: (ThemeMode) -> Unit,
+    themeCustomization: ThemeCustomization,
+    onThemeCustomization: (ThemeCustomization) -> Unit,
+    onOpenThemeCustomization: () -> Unit,
+    onExportTheme: () -> Unit,
+    onImportTheme: () -> Unit,
+    onBack: () -> Unit
+) {
+    val cardRadius = LocalThemeRuntimeTokens.current.cardCornerRadius
+    val cardShape = RoundedCornerShape(cardRadius)
+    SettingsPage(title = stringResource(R.string.profile_appearance_settings), onBack = onBack) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.player_swipe_setting), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.player_swipe_enable), modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = playerSwipeEnabled,
+                            onCheckedChange = onPlayerSwipeEnabled
+                        )
+                    }
+                    if (!playerSwipeEnabled) {
+                        Text(stringResource(R.string.player_display), style = MaterialTheme.typography.titleSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PlayerMode.entries.forEach { mode ->
+                                val label = when (mode) {
+                                    PlayerMode.TURNTABLE -> R.string.player_mode_turntable
+                                    PlayerMode.CARD -> R.string.player_mode_card
+                                    PlayerMode.WAVE -> R.string.player_mode_wave
+                                    PlayerMode.WAVE_STACK -> R.string.player_mode_wave_stack
+                                    PlayerMode.WAVE_MIRROR -> R.string.player_mode_wave_mirror
+                                    PlayerMode.WAVE_RIBBON -> R.string.player_mode_wave_ribbon
+                                    PlayerMode.WAVE_LINE -> R.string.player_mode_wave_line
+                                    PlayerMode.WAVE_DOTTED -> R.string.player_mode_wave_dotted
+                                    PlayerMode.WAVE_PARTICLE -> R.string.player_mode_wave_particle
+                                    PlayerMode.WAVE_FILL -> R.string.player_mode_wave_fill
+                                    PlayerMode.VU -> R.string.player_mode_vu
+                                    PlayerMode.BAR -> R.string.player_mode_bar
+                                }
+                                FilterChip(
+                                    selected = mode == playerMode,
+                                    onClick = { onPlayerMode(mode) },
+                                    label = { Text(stringResource(label)) }
+                                )
+                            }
+                        }
+                    }
                 }
-                if (!playerSwipeEnabled) {
-                    Text(stringResource(R.string.player_display), style = MaterialTheme.typography.titleSmall)
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PlayerMode.entries.forEach { mode ->
+                        ThemeMode.entries.forEach { mode ->
                             val label = when (mode) {
-                                PlayerMode.TURNTABLE -> R.string.player_mode_turntable
-                                PlayerMode.CARD -> R.string.player_mode_card
-                                PlayerMode.WAVE -> R.string.player_mode_wave
-                                PlayerMode.WAVE_STACK -> R.string.player_mode_wave_stack
-                                PlayerMode.WAVE_MIRROR -> R.string.player_mode_wave_mirror
-                                PlayerMode.WAVE_RIBBON -> R.string.player_mode_wave_ribbon
-                                PlayerMode.WAVE_LINE -> R.string.player_mode_wave_line
-                                PlayerMode.WAVE_DOTTED -> R.string.player_mode_wave_dotted
-                                PlayerMode.WAVE_PARTICLE -> R.string.player_mode_wave_particle
-                                PlayerMode.WAVE_FILL -> R.string.player_mode_wave_fill
-                                PlayerMode.VU -> R.string.player_mode_vu
-                                PlayerMode.BAR -> R.string.player_mode_bar
+                                ThemeMode.SYSTEM -> R.string.theme_system
+                                ThemeMode.LIGHT -> R.string.theme_light
+                                ThemeMode.DARK -> R.string.theme_dark
                             }
                             FilterChip(
-                                selected = mode == playerMode,
-                                onClick = { onPlayerMode(mode) },
+                                selected = mode == themeMode,
+                                onClick = { onThemeMode(mode) },
                                 label = { Text(stringResource(label)) }
                             )
                         }
                     }
-                }
-                Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            ThemeMode.SYSTEM -> R.string.theme_system
-                            ThemeMode.LIGHT -> R.string.theme_light
-                            ThemeMode.DARK -> R.string.theme_dark
-                        }
-                        FilterChip(
-                            selected = mode == themeMode,
-                            onClick = { onThemeMode(mode) },
-                            label = { Text(stringResource(label)) }
-                        )
-                    }
-                }
-                Text(stringResource(R.string.theme_preset_title), style = MaterialTheme.typography.titleSmall)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        ThemePresets.Aurora to R.string.theme_preset_aurora,
-                        ThemePresets.Sunset to R.string.theme_preset_sunset,
-                        ThemePresets.Mint to R.string.theme_preset_mint,
-                        ThemePresets.Royal to R.string.theme_preset_royal,
-                        ThemePresets.Oled to R.string.theme_preset_oled,
-                        ThemePresets.Amber to R.string.theme_preset_amber
-                    ).forEach { (preset, labelRes) ->
-                        FilterChip(
-                            selected = themeCustomization.accentHex.equals(preset.accentHex, ignoreCase = true) &&
+                    Text(stringResource(R.string.theme_preset_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            ThemePresets.Aurora to R.string.theme_preset_aurora,
+                            ThemePresets.Sunset to R.string.theme_preset_sunset,
+                            ThemePresets.Mint to R.string.theme_preset_mint,
+                            ThemePresets.Royal to R.string.theme_preset_royal,
+                            ThemePresets.Oled to R.string.theme_preset_oled,
+                            ThemePresets.Amber to R.string.theme_preset_amber
+                        ).forEach { (preset, labelRes) ->
+                            FilterChip(
+                                selected = themeCustomization.accentHex.equals(preset.accentHex, ignoreCase = true) &&
                                     themeCustomization.backgroundTopHex.equals(preset.backgroundTopHex, ignoreCase = true),
-                            onClick = { onThemeCustomization(preset) },
-                            label = { Text(stringResource(labelRes)) }
-                        )
+                                onClick = { onThemeCustomization(preset) },
+                                label = { Text(stringResource(labelRes)) }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenThemeCustomization,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Text(stringResource(R.string.profile_theme_settings))
                     }
                 }
-                Button(
-                    onClick = { writeThemeLauncher.launch("tunertone-theme.json") },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.theme_export))
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.theme_backup_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onExportTheme,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.theme_export), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onImportTheme,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.theme_import), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.theme_share_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Button(
-                    onClick = { importThemeLauncher.launch(arrayOf("application/json", "text/plain")) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.theme_import))
-                }
-                Text(
-                    stringResource(R.string.theme_share_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
-        Text(
-            stringResource(R.string.dummy_profile_notice),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 }
 
@@ -1872,29 +2071,76 @@ fun FriendsPage(
         )
     }
 
+    val notListeningText = stringResource(R.string.friend_not_listening)
+    val joinRoomDesc = stringResource(R.string.join_room)
+    val shareRoomDesc = stringResource(R.string.share_room)
+    val cardRadius = LocalThemeRuntimeTokens.current.cardCornerRadius
+    val cardShape = RoundedCornerShape(cardRadius)
+
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Text(
                 stringResource(R.string.friends_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = { showJoinDialog = true }) { Text("＋") }
-            TextButton(onClick = openShareRoom) { Text("⇪") }
+            Surface(
+                onClick = { showJoinDialog = true },
+                modifier = Modifier
+                    .size(40.dp)
+                    .neumorphic(14.dp)
+                    .semantics { contentDescription = joinRoomDesc },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        "＋",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Surface(
+                onClick = openShareRoom,
+                modifier = Modifier
+                    .size(40.dp)
+                    .neumorphic(14.dp)
+                    .semantics { contentDescription = shareRoomDesc },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        "⇪",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
 
         if (state.sharedSession.role != SharedSessionRole.NONE) {
             Surface(
-                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
                 color = MaterialTheme.colorScheme.surface
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val roleText = if (state.sharedSession.role == SharedSessionRole.HOST) {
                         stringResource(R.string.host_room)
                     } else {
@@ -1916,31 +2162,85 @@ fun FriendsPage(
         }
 
         friends.forEachIndexed { index, friend ->
+            val isActivelyListening = friend.listening != notListeningText
             Surface(
-                modifier = Modifier.fillMaxWidth().neumorphic(24.dp),
-                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+                shape = cardShape,
                 color = MaterialTheme.colorScheme.surface,
                 onClick = { selected = friend }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (index == 0) {
                         ProfileAvatar(photoUri, Modifier.size(48.dp))
                     } else {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        ) {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                Text(friend.photoLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                Text(
+                                    friend.photoLabel,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                )
                             }
                         }
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text(friend.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(friend.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(friend.listening, style = MaterialTheme.typography.bodySmall)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            friend.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            friend.status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "♫",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isActivelyListening) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                }
+                            )
+                            Text(
+                                friend.listening,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isActivelyListening) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
+                    Text(
+                        "›",
+                        fontSize = 22.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -2470,8 +2770,6 @@ fun UpdateDialog(
 ) {
     if (!state.showUpdateDialog) return
 
-    val context = LocalContext.current
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -2533,25 +2831,6 @@ fun UpdateDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-
-                        if (release.releaseNotes.isNotBlank()) {
-                            Text(
-                                stringResource(R.string.update_notes_title),
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = release.releaseNotes,
-                                    modifier = Modifier.padding(12.dp),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
                     }
 
                     is UpdateStatus.Downloading -> {
@@ -2572,7 +2851,7 @@ fun UpdateDialog(
                     }
 
                     is UpdateStatus.ReadyToInstall -> {
-                        Text("APK pembaruan (${status.releaseInfo.versionName}) siap diinstal.")
+                        Text(stringResource(R.string.update_ready_to_install, status.releaseInfo.versionName))
                     }
 
                     is UpdateStatus.PermissionRequired -> {
@@ -2610,33 +2889,15 @@ fun UpdateDialog(
                 }
                 is UpdateStatus.Error -> {
                     Button(onClick = onCheckAgain) {
-                        Text("Coba Lagi")
+                        Text(stringResource(R.string.retry))
                     }
                 }
                 else -> {}
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val currentStatus = state.updateStatus
-                if (currentStatus is UpdateStatus.UpdateAvailable) {
-                    val htmlUrl = currentStatus.releaseInfo.htmlUrl
-                    if (htmlUrl.isNotBlank()) {
-                        OutlinedButton(onClick = {
-                            try {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {}
-                        }) {
-                            Text(stringResource(R.string.update_open_github))
-                        }
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel))
-                }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
             }
         }
     )

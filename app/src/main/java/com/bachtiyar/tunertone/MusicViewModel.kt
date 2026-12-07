@@ -24,8 +24,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class LibraryTab { SONGS, ALBUMS, ARTISTS }
-enum class SortMode { TITLE, ARTIST, ALBUM }
+enum class LibraryTab { SONGS, ALBUMS, ARTISTS, GENRES }
+enum class SortMode { TITLE, ARTIST, ALBUM, GENRE }
 enum class PlayerMode {
     TURNTABLE, CARD,
     WAVE, WAVE_STACK, WAVE_MIRROR, WAVE_RIBBON,
@@ -55,6 +55,7 @@ data class MusicUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val selectedTab: LibraryTab = LibraryTab.SONGS,
     val sortMode: SortMode = SortMode.TITLE,
+    val selectedGenre: String? = null,
     val searchQuery: String = "",
     val showQueue: Boolean = false,
     val showLiked: Boolean = false,
@@ -77,7 +78,6 @@ data class MusicUiState(
     val metadataApplyProgress: Int = 0,
     val metadataApplyTotal: Int = 0,
     val updateStatus: UpdateStatus = UpdateStatus.Idle,
-    val githubRepo: String = "bachtiyar93/tuner_tone",
     val showUpdateDialog: Boolean = false,
     val sharedSession: SharedSessionState = SharedSessionState()
 )
@@ -169,7 +169,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         val swipeEnabled = preferences.getBoolean(KEY_PLAYER_SWIPE_ENABLED, true)
         val savedTheme = ThemeMode.entries.firstOrNull {
-            it.name == preferences.getString("theme_mode", ThemeMode.DARK.name)
+            it.name == this.preferences.getString("theme_mode", ThemeMode.DARK.name)
         } ?: ThemeMode.DARK
         val savedCustomization = preferences.getString(KEY_THEME_CUSTOMIZATION, null)
         val themeCustomization = if (savedCustomization.isNullOrBlank()) {
@@ -186,14 +186,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             preferences.getBoolean("advanced_eq_enabled", false),
             if (savedGains.size == 10 && savedGains.all { it in -1200..1200 }) savedGains else List(10) { 0 }
         )
-        val savedGithubRepo = preferences.getString("github_repo", "bachtiyar93/tuner_tone") ?: "bachtiyar93/tuner_tone"
         mutableState.value = mutableState.value.copy(
             playerMode = savedMode, playerSwipeEnabled = swipeEnabled, themeMode = savedTheme, likedTrackIds = likedIds,
             themeCustomization = themeCustomization,
             advancedEq = advanced,
             playlists = parsePlaylists(preferences.getString(KEY_PLAYLISTS, null)),
-            activePlaylistId = preferences.getString(KEY_ACTIVE_PLAYLIST, null),
-            githubRepo = savedGithubRepo
+            activePlaylistId = preferences.getString(KEY_ACTIVE_PLAYLIST, null)
         )
         val context = getApplication<Application>()
         context.contentResolver.registerContentObserver(
@@ -269,6 +267,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSortMode(mode: SortMode) {
         mutableState.value = mutableState.value.copy(sortMode = mode)
+    }
+
+    fun setSelectedGenre(genre: String?) {
+        mutableState.value = mutableState.value.copy(selectedGenre = genre)
     }
 
     fun toggleQueue() {
@@ -910,26 +912,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         lastPersistedAt = System.currentTimeMillis()
     }
 
-    fun setGithubRepo(repo: String) {
-        val cleanRepo = repo.trim()
-        preferences.edit().putString("github_repo", cleanRepo).apply()
-        mutableState.value = mutableState.value.copy(githubRepo = cleanRepo)
-    }
-
     fun checkForUpdates() {
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 updateStatus = UpdateStatus.Checking,
                 showUpdateDialog = true
             )
-            val normalizedRepo = normalizeGithubRepoInput(mutableState.value.githubRepo)
-            if (normalizedRepo == null) {
-                mutableState.value = mutableState.value.copy(
-                    updateStatus = UpdateStatus.Error("Pembaruan sementara tidak dapat diperiksa.")
-                )
-                return@launch
-            }
-            val result = appUpdater.checkForUpdate(normalizedRepo.first, normalizedRepo.second)
+            val result = appUpdater.checkForUpdate()
             mutableState.value = mutableState.value.copy(updateStatus = result)
         }
     }
@@ -972,7 +961,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             ?: (mutableState.value.updateStatus as? UpdateStatus.ReadyToInstall)?.releaseInfo
             ?: (mutableState.value.updateStatus as? UpdateStatus.Downloading)?.releaseInfo
             ?: (mutableState.value.updateStatus as? UpdateStatus.UpdateAvailable)?.releaseInfo
-            ?: ReleaseInfo("", "", "", "", "", 0L, "")
+            ?: ReleaseInfo("", "", "", 0L, "")
 
         when (val installResult = appUpdater.installApk(apkFile)) {
             is InstallResult.Success -> {
@@ -999,33 +988,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateDialog() {
         mutableState.value = mutableState.value.copy(showUpdateDialog = false)
-    }
-
-    private fun normalizeGithubRepoInput(input: String): Pair<String, String>? {
-        val raw = input.trim()
-        if (raw.isBlank()) return "bachtiyar93" to "tuner_tone"
-
-        val cleaned = raw
-            .replace("git@github.com:", "github.com/")
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("www.")
-            .removeSuffix(".git")
-            .trim('/')
-
-        val withoutHost = if (cleaned.startsWith("github.com/", ignoreCase = true)) {
-            cleaned.substringAfter("github.com/")
-        } else {
-            cleaned
-        }
-
-        val parts = withoutHost.split('/').filter { it.isNotBlank() }
-        if (parts.size < 2) return null
-
-        val owner = parts[0]
-        val repo = parts[1]
-        if (owner.isBlank() || repo.isBlank()) return null
-        return owner to repo
     }
 
     override fun onCleared() {
