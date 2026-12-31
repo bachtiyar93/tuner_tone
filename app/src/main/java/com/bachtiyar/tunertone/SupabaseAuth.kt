@@ -3,7 +3,9 @@ package com.bachtiyar.tunertone
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -72,32 +74,44 @@ object SupabaseAuth {
 
     fun cachedName(context: Context): String = cachedProfile(context)?.name.orEmpty()
 
+    fun hasSession(context: Context): Boolean {
+        val store = prefs(context)
+        return !store.getString(KEY_ACCESS, null).isNullOrBlank() &&
+            !store.getString(KEY_USER_ID, null).isNullOrBlank()
+    }
+
     private fun isConfigured(): Boolean =
         BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
-    suspend fun restoreSession(context: Context): UserProfile? = withContext(Dispatchers.IO) {
+    suspend fun restoreSession(context: Context, timeoutMs: Long = 60_000L): UserProfile? = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext null
         val store = prefs(context)
         val token = store.getString(KEY_ACCESS, null)
         val userId = store.getString(KEY_USER_ID, null)
         val cached = cachedProfile(context)
         if (token.isNullOrBlank() || userId.isNullOrBlank()) return@withContext null
-        try {
+        val job = async(Dispatchers.IO) { fetchRestoredProfile(context, token, userId, cached) }
+        val profile = withTimeoutOrNull(timeoutMs) { job.await() } ?: return@withContext cached
+        store.edit().putString(KEY_PROFILE, profileToJson(profile).toString()).apply()
+        profile
+    }
+
+    private fun fetchRestoredProfile(context: Context, token: String, userId: String, cached: UserProfile?): UserProfile? {
+        val store = prefs(context)
+        return try {
             var activeToken = token
             val expiresAt = store.getLong(KEY_EXPIRES, 0L)
             if (expiresAt > 0L && expiresAt - 60L < System.currentTimeMillis() / 1000L) {
-                activeToken = refreshSession(context) ?: return@withContext cached
+                activeToken = refreshSession(context) ?: return cached
             }
-            val profile = try {
+            try {
                 fetchProfile(activeToken, userId, store.getString(KEY_EMAIL, "").orEmpty(), store.getString(KEY_META, "{}") ?: "{}")
             } catch (e: AuthException) {
-                if (e.error == AuthError.NETWORK && cached != null) return@withContext cached
+                if (e.error == AuthError.NETWORK && cached != null) return cached
                 refreshSession(context)?.let { newToken ->
                     fetchProfile(newToken, userId, store.getString(KEY_EMAIL, "").orEmpty(), store.getString(KEY_META, "{}") ?: "{}")
-                } ?: return@withContext cached
+                } ?: cached
             }
-            store.edit().putString(KEY_PROFILE, profileToJson(profile).toString()).apply()
-            profile
         } catch (e: Exception) {
             Log.w(TAG, "restoreSession failed", e)
             cached

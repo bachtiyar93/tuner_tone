@@ -201,14 +201,25 @@ fun ProfileDialog(
     val preferences = remember(context) {
         context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
     }
-    var accountProfile by remember { mutableStateOf<UserProfile?>(null) }
-    var accountChecked by remember { mutableStateOf(false) }
+    val hasSession = remember { SupabaseAuth.hasSession(context) }
+    val initialProfile = remember { if (hasSession) SupabaseAuth.cachedProfile(context) else null }
+    var accountProfile by remember { mutableStateOf(initialProfile) }
+    var accountChecked by remember { mutableStateOf(!hasSession || initialProfile != null) }
     val authScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
+        if (!hasSession) {
+            accountChecked = true
+            return@LaunchedEffect
+        }
+        if (initialProfile != null && initialProfile.photoUrl.isNotBlank() && initialProfile.photoUrl != photoUri) {
+            onPhotoChanged(initialProfile.photoUrl)
+        }
         val restored = SupabaseAuth.restoreSession(context)
-        accountProfile = restored
-        if (restored != null && restored.photoUrl.isNotBlank() && restored.photoUrl != photoUri) {
-            onPhotoChanged(restored.photoUrl)
+        if (restored != null) {
+            if (accountProfile != restored) accountProfile = restored
+            if (restored.photoUrl.isNotBlank() && restored.photoUrl != photoUri) {
+                onPhotoChanged(restored.photoUrl)
+            }
         }
         accountChecked = true
     }
