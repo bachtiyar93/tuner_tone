@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val localProps = Properties().also { props ->
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) localFile.inputStream().use { props.load(it) }
+}
+val supabaseUrl = (localProps["SUPABASE_URL"] as? String)?.takeIf { it.isNotBlank() }
+    ?: System.getenv("SUPABASE_URL")
+    ?: "https://ovkafmwgxxsvbdzsycoa.supabase.co"
+val supabaseAnonKey = (localProps["SUPABASE_ANON_KEY"] as? String)?.takeIf { it.isNotBlank() }
+    ?: System.getenv("SUPABASE_ANON_KEY")
+    ?: "sb_publishable_F5IGM3EqVz7cbHW1hLrrTA_ZcHBkzV_"
+
 val versionPropsFile = file("version.properties")
 val versionProps = Properties()
 
@@ -78,6 +89,8 @@ android {
         versionName = currentVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
     }
 
     signingConfigs {
@@ -109,6 +122,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -117,6 +131,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)

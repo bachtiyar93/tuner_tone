@@ -2,7 +2,11 @@ package com.bachtiyar.tunertone
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +26,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -45,10 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -188,11 +201,22 @@ fun ProfileDialog(
     val preferences = remember(context) {
         context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
     }
-    var name by remember { mutableStateOf(preferences.getString("name", "").orEmpty()) }
+    var accountProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var accountChecked by remember { mutableStateOf(false) }
+    val authScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        val restored = SupabaseAuth.restoreSession(context)
+        accountProfile = restored
+        if (restored != null && restored.photoUrl.isNotBlank() && restored.photoUrl != photoUri) {
+            onPhotoChanged(restored.photoUrl)
+        }
+        accountChecked = true
+    }
     var status by remember { mutableStateOf(preferences.getString("status", "").orEmpty()) }
     var isPrivate by remember { mutableStateOf(preferences.getBoolean("privacy_private_profile", false)) }
     var hideListening by remember { mutableStateOf(preferences.getBoolean("privacy_hide_listening", false)) }
     var photoError by remember { mutableStateOf(false) }
+    var photoUploading by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var showPrivacySettings by remember { mutableStateOf(false) }
     var showAppearanceSettings by remember { mutableStateOf(false) }
@@ -236,21 +260,50 @@ fun ProfileDialog(
             } catch (_: SecurityException) {
                 photoError = true
             }
+            photoUploading = true
+            authScope.launch {
+                try {
+                    val bytes = compressAvatar(context, uri)
+                        ?: throw IllegalStateException("decode failed")
+                    val url = SupabaseAuth.uploadAvatar(context, bytes)
+                    onPhotoChanged(url)
+                    accountProfile = accountProfile?.copy(photoUrl = url)
+                    photoError = false
+                } catch (_: Exception) {
+                    photoError = true
+                } finally {
+                    photoUploading = false
+                }
+            }
         }
+    }
+
+    if (!accountChecked) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    val profile = accountProfile
+    if (profile == null) {
+        AuthPage(onAuthenticated = { signedIn ->
+            accountProfile = signedIn
+            if (signedIn.photoUrl.isNotBlank() && signedIn.photoUrl != photoUri) {
+                onPhotoChanged(signedIn.photoUrl)
+            }
+        })
+        return
     }
 
     if (showProfileEditor) {
         BackHandler { showProfileEditor = false }
         ProfileEditPage(
             photoUri = photoUri,
-            name = name,
+            name = profile.name.ifBlank { profile.email },
             status = status,
             photoError = photoError,
+            photoUploading = photoUploading,
             onPickPhoto = { photoPicker.launch(arrayOf("image/*")) },
-            onNameChange = {
-                name = it.take(40)
-                preferences.edit().putString("name", name).apply()
-            },
             onStatusChange = {
                 status = it.take(140)
                 preferences.edit().putString("status", status).apply()
@@ -334,7 +387,7 @@ fun ProfileDialog(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        name.ifBlank { stringResource(R.string.profile_name) },
+                        profile.name.ifBlank { profile.email },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -441,6 +494,35 @@ fun ProfileDialog(
         Surface(
             modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
             shape = cardShape,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.profile_account_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                AccountRow(stringResource(R.string.auth_name), profile.name)
+                AccountRow(stringResource(R.string.auth_email), profile.email)
+                AccountRow(stringResource(R.string.auth_region), profile.region)
+                AccountRow(stringResource(R.string.profile_birth_date), profile.birthDate)
+                AccountRow(stringResource(R.string.auth_phone), profile.phone)
+                OutlinedButton(
+                    onClick = {
+                        authScope.launch {
+                            SupabaseAuth.signOut(context)
+                            accountProfile = null
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.profile_logout))
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().neumorphic(cardRadius),
+            shape = cardShape,
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
         ) {
             Text(
@@ -450,6 +532,28 @@ fun ProfileDialog(
                 modifier = Modifier.padding(14.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun AccountRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.4f)
+        )
+        Text(
+            value.ifBlank { "-" },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(0.6f)
+        )
     }
 }
 
@@ -675,8 +779,8 @@ private fun ProfileEditPage(
     name: String,
     status: String,
     photoError: Boolean,
+    photoUploading: Boolean,
     onPickPhoto: () -> Unit,
-    onNameChange: (String) -> Unit,
     onStatusChange: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -716,6 +820,12 @@ private fun ProfileEditPage(
                 }
             }
 
+            if (photoUploading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.profile_photo_uploading), style = MaterialTheme.typography.bodySmall)
+                }
+            }
             if (photoError) {
                 Text(stringResource(R.string.profile_photo_error), color = MaterialTheme.colorScheme.error)
             }
@@ -734,7 +844,8 @@ private fun ProfileEditPage(
                     }
                     OutlinedTextField(
                         value = name,
-                        onValueChange = onNameChange,
+                        onValueChange = {},
+                        readOnly = true,
                         label = { Text(stringResource(R.string.profile_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -749,6 +860,41 @@ private fun ProfileEditPage(
             }
         }
     }
+}
+
+private fun compressAvatar(context: Context, uri: Uri, maxSize: Int = 512): ByteArray? {
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0) return null
+        var sample = 1
+        while (width / sample > maxSize || height / sample > maxSize) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, options)
+        } ?: return null
+        val longest = maxOf(decoded.width, decoded.height)
+        val scaled = if (longest > maxSize) {
+            val ratio = maxSize.toFloat() / longest
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            decoded
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        out.toByteArray()
+    }.getOrNull()
 }
 
 enum class ThemeComponentSegment(val titleRes: Int, val icon: String) {
@@ -1952,7 +2098,7 @@ fun FriendsPage(
     val preferences = remember(context) {
         context.getSharedPreferences("dummy_profile", Context.MODE_PRIVATE)
     }
-    val myName = preferences.getString("name", "").orEmpty().ifBlank { stringResource(R.string.profile_name) }
+    val myName = SupabaseAuth.cachedName(context).ifBlank { stringResource(R.string.profile_name) }
     val myStatus = preferences.getString("status", "").orEmpty().ifBlank { stringResource(R.string.friend_not_listening) }
     val listeningNow = if (state.currentTrackId != null && state.isPlaying) {
         val currentTrack = state.tracks.firstOrNull { it.id == state.currentTrackId }
@@ -2106,11 +2252,11 @@ fun FriendsPage(
                 color = MaterialTheme.colorScheme.surface
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        "＋",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                    Icon(
+                        imageVector = Icons.Filled.Radar,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -2124,11 +2270,11 @@ fun FriendsPage(
                 color = MaterialTheme.colorScheme.surface
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        "⇪",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -2214,14 +2360,15 @@ fun FriendsPage(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                "♫",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isActivelyListening) {
+                            Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = if (isActivelyListening) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                }
+                                },
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 friend.listening,
@@ -2236,10 +2383,11 @@ fun FriendsPage(
                             )
                         }
                     }
-                    Text(
-                        "›",
-                        fontSize = 22.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
