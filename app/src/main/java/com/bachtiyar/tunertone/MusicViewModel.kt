@@ -103,6 +103,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var playbackService: MusicPlaybackService? = null
     private var serviceBound = false
     private var observedEffectsService: MusicPlaybackService? = null
+    private var pendingExternalUri: android.net.Uri? = null
     private var progressJob: Job? = null
     private var lastPersistedAt = 0L
     private var restored = false
@@ -212,6 +213,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 updateFromPlayer(connectedController)
                 restorePlaybackIfReady()
                 startProgressUpdates()
+                pendingExternalUri?.let { pending ->
+                    pendingExternalUri = null
+                    playExternalAudio(pending)
+                }
             } catch (exception: Exception) {
                 mutableState.value = mutableState.value.copy(
                     error = getApplication<Application>().getString(R.string.playback_connection_error)
@@ -711,6 +716,85 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun playExternalAudio(uri: android.net.Uri) {
+        if (controller == null) {
+            pendingExternalUri = uri
+            return
+        }
+        viewModelScope.launch {
+            val track = withContext(Dispatchers.IO) { readExternalTrack(uri) }
+            playExternalTrack(track)
+        }
+    }
+
+    private fun playExternalTrack(track: AudioTrack) {
+        val player = controller ?: return
+        setActivePlaylist(null)
+        mutableState.value = mutableState.value.copy(
+            queueTracks = listOf(track),
+            activePlaylistId = null,
+            error = null
+        )
+        player.setMediaItem(track.toMediaItem())
+        player.prepare()
+        playbackService?.playWithFadeIn() ?: player.play()
+    }
+
+    private fun readExternalTrack(uri: android.net.Uri): AudioTrack {
+        val context = getApplication<Application>()
+        var title = ""
+        var artist = ""
+        var album = ""
+        var durationMs = 0L
+        runCatching {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                title = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_TITLE
+                ).orEmpty()
+                artist = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST
+                ).orEmpty()
+                album = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM
+                ).orEmpty()
+                durationMs = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+            } finally {
+                retriever.release()
+            }
+        }
+        if (title.isBlank()) {
+            title = queryDisplayName(uri)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.unknown_title)
+        }
+        if (artist.isBlank()) artist = context.getString(R.string.unknown_artist)
+        if (album.isBlank()) album = context.getString(R.string.unknown_album)
+        return AudioTrack(
+            id = EXTERNAL_TRACK_ID,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            uri = uri,
+            artworkUri = null
+        )
+    }
+
+    private fun queryDisplayName(uri: android.net.Uri): String? = runCatching {
+        getApplication<Application>().contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+
     fun playTracks(queue: List<AudioTrack>, selectedIndex: Int, playlistId: String? = null) {
         val player = controller ?: return
         if (queue.isEmpty() || selectedIndex !in queue.indices) return
@@ -771,6 +855,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun restorePlaybackIfReady() {
         if (restored || controller == null || mutableState.value.tracks.isEmpty()) return
+        if (mutableState.value.queueTracks.any { it.id == EXTERNAL_TRACK_ID }) {
+            restored = true
+            updateFromPlayer(controller ?: return)
+            return
+        }
         restored = true
         val tracks = mutableState.value.tracks
         val player = controller ?: return
@@ -886,6 +975,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun persistPlayback() {
         val player = controller ?: return
         val id = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        if (id == EXTERNAL_TRACK_ID) return
         val currentQueue = mutableState.value.queueTracks
         val queueIds = if (currentQueue.isNotEmpty()) {
             currentQueue.joinToString(",") { it.id.toString() }
@@ -1031,6 +1121,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_QUEUE_IDS = "queue_ids"
         private const val INVALID_TRACK_ID = -1L
+        private const val EXTERNAL_TRACK_ID = -2L
         private const val PROGRESS_INTERVAL_MS = 500L
         private const val PERSIST_INTERVAL_MS = 5_000L
     }

@@ -1,6 +1,7 @@
 package com.bachtiyar.tunertone
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +22,7 @@ class MainActivity : ComponentActivity() {
         setTheme(R.style.Theme_TunerTone)
         super.onCreate(savedInstanceState)
         musicViewModel = ViewModelProvider(this)[MusicViewModel::class.java]
+        handlePlayIntent(intent)
         setContent {
             val permission = audioPermission()
             val permissionLauncher = rememberLauncherForActivityResult(
@@ -60,6 +62,25 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePlayIntent(intent)
+    }
+
+    private fun handlePlayIntent(intent: Intent?) {
+        if (intent == null) return
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri
+            }
+            else -> null
+        } ?: return
+        musicViewModel.playExternalAudio(uri)
     }
 
     override fun onResume() {

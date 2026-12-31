@@ -12,6 +12,7 @@ import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
@@ -20,12 +21,22 @@ import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
-class MusicPlaybackService : MediaSessionService() {
+class MusicPlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
-    private lateinit var mediaSession: MediaSession
+    private lateinit var mediaSession: MediaLibrarySession
+    private lateinit var autoLibrary: AndroidAutoLibrary
+    private val libraryExecutor = Executors.newSingleThreadExecutor()
     private lateinit var audioEffects: AudioEffectsController
     private val advancedEqualizer = TenBandEqualizer()
     private lateinit var resampler: AppResampler
@@ -119,11 +130,90 @@ class MusicPlaybackService : MediaSessionService() {
             }
         })
         loudnessNormalizer.setTrack(player.currentMediaItem?.mediaId)
-        mediaSession = MediaSession.Builder(this, player).build()
+        autoLibrary = AndroidAutoLibrary(this)
+        mediaSession = MediaLibrarySession.Builder(this, player, libraryCallback).build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession =
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession =
         mediaSession
+
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(autoLibrary.rootItem(), params))
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.submit(Callable {
+                val item = autoLibrary.item(mediaId)
+                if (item == null) {
+                    LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                } else {
+                    LibraryResult.ofItem(item, null)
+                }
+            }, libraryExecutor)
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            Futures.submit(Callable {
+                val children = autoLibrary.children(parentId, page, pageSize)
+                LibraryResult.ofItemList(ImmutableList.copyOf(children), params)
+            }, libraryExecutor)
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> =
+            Futures.submit(Callable {
+                val count = autoLibrary.searchCount(query)
+                session.notifySearchResultChanged(browser, query, count, params)
+                LibraryResult.ofVoid(params)
+            }, libraryExecutor)
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            Futures.submit(Callable {
+                val results = autoLibrary.search(query, page, pageSize)
+                LibraryResult.ofItemList(ImmutableList.copyOf(results), params)
+            }, libraryExecutor)
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> =
+            Futures.submit(Callable {
+                autoLibrary.resolve(mediaItems)
+            }, libraryExecutor)
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+            Futures.submit(Callable {
+                autoLibrary.resumePlaylist()
+            }, libraryExecutor)
+    }
 
     override fun onBind(intent: Intent?): IBinder? =
         if (intent?.action == ACTION_LOCAL_BIND) binder else super.onBind(intent)
@@ -230,6 +320,7 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         cancelFade()
+        libraryExecutor.shutdownNow()
         audioEffects.release()
         player.removeAnalyticsListener(analyticsListener)
         mediaSession.release()
